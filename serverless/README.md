@@ -44,6 +44,24 @@ Cualquier plataforma que ejecute un `fetch` a
 `https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent`
 sirve, mientras cumpla el contrato HTTP de arriba.
 
+## Probar tu clave ANTES de desplegar
+
+```bash
+# Linux / macOS
+GEMINI_API_KEY="tu-clave" node serverless/probar-clave.mjs
+
+# Windows (PowerShell)
+$env:GEMINI_API_KEY="tu-clave"; node serverless/probar-clave.mjs
+```
+
+El script lista los modelos de tu cuenta y genera una respuesta de prueba.
+La clave viaja **solo por variable de entorno**: no se escribe en ningún
+archivo ni en el repositorio.
+
+> ⚠️ Si compartiste tu clave en un chat o documento, regenerala después de
+> configurarla desde <https://aistudio.google.com/apikey> (las claves nuevas
+> suelen empezar por `AIza`).
+
 ## Configuración en la aplicación
 
 1. Abre ARQUERO PRO → **Entrenador IA → Conexión**.
