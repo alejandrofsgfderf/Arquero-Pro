@@ -378,7 +378,7 @@ export default function Coach() {
                   tipo="password"
                   valor={clavePegada}
                   onChange={setClavePegada}
-                  placeholder="Pega aquí la clave que empezó con AQ.…"
+                  placeholder="Pega aquí tu clave de Google AI Studio"
                   ayuda="Se cifra con AES-256 en este navegador y se usa directamente contra Google. Nunca se guarda en el repositorio ni en el código."
                 />
                 <Campo
