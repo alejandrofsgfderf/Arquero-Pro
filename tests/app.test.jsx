@@ -307,18 +307,22 @@ describe('ARQUERO PRO — interfaz', () => {
     expect(datos.perfil.peso).toBe('70')
   })
 
-  it('la biblioteca busca solo en documentos importados', async () => {
+  it('la biblioteca recupera fragmentos reales y nunca inventa', async () => {
     const user = userEvent.setup()
     renderApp()
     await navegarA(user, 'Biblioteca')
     expect(screen.getByText(/no estaba presente/i)).toBeTruthy()
 
+    // El documento de referencia del repositorio debe estar listado
+    expect(screen.getByText(/Documentos del repositorio/)).toBeTruthy()
+    expect(screen.getAllByText(/Manual digital de FUERZA/i).length).toBeGreaterThan(0)
+
+    // Búsqueda recuperable real sobre los documentos cargados
     const consulta = screen.getByLabelText('Consulta')
     await user.type(consulta, 'periodización')
     await user.click(screen.getByRole('button', { name: /Buscar fragmentos/ }))
-    await waitFor(() =>
-      expect(screen.getByText(/Sin coincidencias en los documentos importados/)).toBeTruthy(),
-    )
+    await waitFor(() => expect(document.querySelector('.fuente-doc')).toBeTruthy())
+    expect(screen.getAllByText(/Manual digital de FUERZA/i).length).toBeGreaterThan(1)
   })
 
   it('el calendario muestra la cuadrícula mensual y filtros', async () => {

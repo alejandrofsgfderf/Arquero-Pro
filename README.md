@@ -22,7 +22,7 @@ una URL y funciona en computadores, tablets y celulares.
 | 6 | **Plan mensual** | Mesociclo de 4 semanas configurable (fecha de inicio sin valores fijos), con borrador local de periodización. |
 | 7 | **Estadísticas** | Sesiones, volumen, minutos, distribución, cumplimiento y progreso — **solo con registros reales**; sin datos muestra «—». |
 | 8 | **Cargas y recuperación** | Carga semanal (duración × RPE), ratio aguda/crónica (ACWR), rachas y alertas derivadas de tus registros. |
-| 9 | **Biblioteca** | Referencias documentales verificables, importación de textos (.txt/.md) y búsqueda de fragmentos con cita al documento. |
+| 9 | **Biblioteca** | Documentos de la carpeta `conocimientos/` (se cargan solos al compilar) + importación de textos (.txt/.md) + búsqueda de fragmentos con cita al documento; todo se inyecta en los prompts del entrenador IA. |
 | 10 | **Entrenador IA** | Gemini vía proxy seguro: conversación con contexto real y generación de propuestas JSON validadas. |
 | 11 | **Propuestas** | Cola de aprobación: revisar, editar (fechas, series, **pesos**), aprobar o rechazar. **Nada entra al plan o calendario sin aprobación.** |
 | 12 | **Respaldo** | Exportar/importar JSON con validación y confirmación; compatible con los respaldos de la versión 1. |
@@ -54,16 +54,17 @@ npm run preview  # sirve dist/ en http://localhost:4173
 Estructura:
 
 ```
+conocimientos/    documentos .txt cargados automáticamente (p. ej. Anselmi)
 src/
   store.js        almacenamiento + migración v1→v2 + respaldos
   stats.js        estadísticas y control de cargas (solo datos reales)
   planning.js     validación de propuestas + flujo de aprobación + borrador local
-  knowledge.js    biblioteca documental y recuperación de fragmentos
+  knowledge.js    biblioteca documental (repositorio + importados) y recuperación
   gemini.js       cliente del proxy Gemini + prompts + contexto real
   ui.jsx          componentes compartidos, ruteo por hash, gráficos SVG
   App.jsx         maquetación, navegación lateral/responsiva
   pages/          los 12 módulos
-tests/            pruebas de almacén, planificación, estadísticas e interfaz
+tests/            pruebas de almacén, planificación, estadísticas, conocimiento e interfaz
 serverless/       proxy de Gemini (Cloudflare Workers / Vercel)
 .github/workflows/deploy.yml  publicación automática en GitHub Pages
 ```
@@ -114,13 +115,21 @@ etiquetado («sin IA») para propuestas básicas. Instrucciones exactas:
 
 ## 5. Biblioteca de Anselmi — transparencia
 
-El repositorio **no contiene** el manual (`agente/conocimientos/`,
-`agente/textos/`, `Digital_de_FUERZA_POTENCIA_y_ACONDICIONA.pdf`). Por eso:
+Verifiqué `origin/main`, todas las ramas, releases, las 87 entradas del ZIP y todo
+el workspace: el manual **no estaba en el repositorio**
+(`agente/conocimientos/`, `agente/textos/`,
+`Digital_de_FUERZA_POTENCIA_y_ACONDICIONA.pdf` — inexistentes). Por eso:
 
-- la referencia bibliográfica se conserva como metadato verificable;
-- **no se incluyen citas textuales** (serían inventadas);
-- la biblioteca permite **importar el texto** (.txt/.md) para que el entrenador
-  cite fragmentos reales indicando documento.
+- se incluyó la **referencia bibliográfica verificable** en
+  `conocimientos/anselmi-referencia-bibliografica.txt` (ISBN 950-43-7504-9,
+  Grupo Sobre Entrenamiento, con fuentes consultadas);
+- **no se incluyen citas textuales inventadas**;
+- la carpeta `conocimientos/` se carga **automáticamente**: coloca tu copia
+  legal como `conocimientos/anselmi-manual.txt` (con `Título:` y `Autor:` en las
+  dos primeras líneas) y recompila — aparecerá en la Biblioteca, será consultable
+  y el entrenador IA lo citará en cada consulta a Gemini;
+- alternativa sin recompilar: *Biblioteca → Importar documento* (solo en tu
+  navegador; revisa los derechos de autor antes de subirlo a un repo público).
 
 ---
 

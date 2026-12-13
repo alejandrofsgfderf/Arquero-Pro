@@ -1,24 +1,87 @@
 // ============================================================
 // ARQUERO PRO — Biblioteca de conocimientos deportivos.
 //
-// IMPORTANTE: el PDF/manual de Horacio E. Anselmi NO estaba
-// incluido en este repositorio (no existen las carpetas
-// agente/conocimientos/ ni agente/textos/). Por eso:
-//   1) se conserva la referencia bibliográfica del proyecto;
-//   2) se implementa importación de documentos de texto;
-//   3) la búsqueda recuperable funciona sobre lo importado.
-// No se inventan citas ni se atribuyen frases al autor.
+// Fuentes:
+//  1) documentos del repositorio (conocimientos/*.txt) → se
+//     cargan automáticamente al compilar;
+//  2) documentos importados por el usuario (localStorage);
+//  3) referencias bibliográficas verificables.
+//
+// IMPORTANTE: el PDF/texto completo del manual de Horacio E.
+// Anselmi NO estaba en el repositorio. No se incluyen citas
+// textuales inventadas: se conserva la referencia verificable
+// y el mecanismo para cargar el texto real cuando exista.
 // ============================================================
 
+// ------------------------------------------------------------
+// 1) Documentos incluidos en el repositorio (Vite los empaqueta)
+// ------------------------------------------------------------
+const ARCHIVOS_REPO = import.meta.glob('../conocimientos/*.txt', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
+
+function parsearEncabezado(contenido, ruta) {
+  const lineas = contenido.split('\n').slice(0, 6)
+  let titulo = ''
+  let autor = ''
+  for (const linea of lineas) {
+    const mTitulo = linea.match(/^T[ií]tulo:\s*(.+)$/i)
+    const mAutor = linea.match(/^Autor:\s*(.+)$/i)
+    if (mTitulo && !titulo) titulo = mTitulo[1].trim()
+    if (mAutor && !autor) autor = mAutor[1].trim()
+  }
+  const nombreArchivo = ruta.split('/').pop().replace(/\.txt$/i, '')
+  return {
+    titulo: titulo || nombreArchivo,
+    autor: autor || 'Sin autor declarado',
+  }
+}
+
+let cacheRepo = null
+
+/** Documentos .txt incluidos en la carpeta conocimientos/ del repositorio. */
+export function documentosDelRepositorio() {
+  if (cacheRepo) return cacheRepo
+  cacheRepo = Object.entries(ARCHIVOS_REPO).map(([ruta, contenido]) => {
+    const texto = String(contenido || '')
+    const { titulo, autor } = parsearEncabezado(texto, ruta)
+    return {
+      id: `repo:${ruta}`,
+      titulo,
+      autor,
+      origen: 'repositorio',
+      soloLectura: true,
+      ruta,
+      caracteres: texto.length,
+      palabras: texto.split(/\s+/).filter(Boolean).length,
+      agregado: '',
+      contenido: texto,
+    }
+  })
+  return cacheRepo
+}
+
+/** ¿Se cargó ya el texto completo del manual en conocimientos/? */
+export function manualAnselmiCargado() {
+  return documentosDelRepositorio().some(
+    d => /anselmi-manual/i.test(d.ruta) && d.palabras > 500,
+  )
+}
+
+// ------------------------------------------------------------
+// 2) Referencias bibliográficas (metadatos verificables)
+// ------------------------------------------------------------
 export const REFERENCIAS = [
   {
     id: 'anselmi-manual',
     titulo: 'Manual digital de fuerza, potencia y acondicionamiento físico',
-    autor: 'Horacio E. Anselmi',
+    autor: 'Horacio E. Anselmi · ISBN 950-43-7504-9',
     tipo: 'Referencia metodológica del proyecto',
     estado: 'documento-no-incluido',
     nota:
-      'Referencia principal declarada por el proyecto. El archivo original (Digital_de_FUERZA_POTENCIA_y_ACONDICIONA.pdf) no se encontró en este repositorio; importa el texto para habilitar citas verificables.',
+      'Referencia principal declarada por el proyecto. La referencia bibliográfica verificable está incluida en conocimientos/anselmi-referencia-bibliografica.txt. El texto completo no estaba en el repositorio: al añadir conocimientos/anselmi-manual.txt el entrenador podrá citarlo con documento y página.',
   },
   {
     id: 'criterios-arquero-pro',
@@ -30,6 +93,22 @@ export const REFERENCIAS = [
       'Reglas de seguridad y periodización usadas por el entrenador. No son atribuibles a ningún autor externo.',
   },
 ]
+
+/** Referencias con el estado real según los documentos cargados. */
+export function obtenerReferencias() {
+  const tieneManual = manualAnselmiCargado()
+  return REFERENCIAS.map(r =>
+    r.id === 'anselmi-manual'
+      ? {
+          ...r,
+          estado: tieneManual ? 'incluido' : 'documento-no-incluido',
+          nota: tieneManual
+            ? 'Texto completo cargado desde conocimientos/anselmi-manual.txt: el entrenador puede citarlo indicando documento.'
+            : r.nota,
+        }
+      : r,
+  )
+}
 
 // Reglas internas derivadas de Modelfile.v2 del repositorio original.
 export const CRITERIOS_PROYECTO = [
@@ -45,9 +124,12 @@ export const CRITERIOS_PROYECTO = [
   'No atribuir recomendaciones a Horacio Anselmi sin material verificable.',
 ]
 
+// ------------------------------------------------------------
+// 3) Documentos importados por el usuario (localStorage)
+// ------------------------------------------------------------
 const CLAVE_BIBLIOTECA = 'arqueroProBibliotecaTextos'
 
-export function cargarTextos() {
+export function cargarImportados() {
   try {
     const texto = localStorage.getItem(CLAVE_BIBLIOTECA)
     const lista = texto ? JSON.parse(texto) : []
@@ -57,7 +139,12 @@ export function cargarTextos() {
   }
 }
 
-export function guardarTextos(lista) {
+/** Todos los documentos consultables: repositorio + importados. */
+export function cargarTextos() {
+  return [...documentosDelRepositorio(), ...cargarImportados()]
+}
+
+function guardarImportados(lista) {
   localStorage.setItem(CLAVE_BIBLIOTECA, JSON.stringify(lista))
   return lista
 }
@@ -77,20 +164,21 @@ export function importarDocumento({ titulo, autor, contenido, origen }) {
     agregado: new Date().toISOString(),
     contenido: texto,
   }
-  const lista = cargarTextos()
-  guardarTextos([doc, ...lista])
+  const lista = cargarImportados()
+  guardarImportados([doc, ...lista])
   return doc
 }
 
 export function eliminarDocumento(id) {
-  guardarTextos(cargarTextos().filter(d => d.id !== id))
+  if (String(id).startsWith('repo:')) {
+    throw new Error('Los documentos del repositorio no se pueden eliminar desde la aplicación.')
+  }
+  guardarImportados(cargarImportados().filter(d => d.id !== id))
 }
 
-/**
- * Recuperación de información: recorta las pasajes que contienen
- * los términos de la consulta. Devuelve fragmentos con documento,
- * posición y texto — nunca inventa contenido.
- */
+// ------------------------------------------------------------
+// 4) Recuperación de información (búsqueda de fragmentos)
+// ------------------------------------------------------------
 export function buscarEnBiblioteca(consulta, documentos = cargarTextos(), maxFragmentos = 6) {
   const terminos = (consulta || '')
     .toLowerCase()
@@ -129,18 +217,21 @@ export function buscarEnBiblioteca(consulta, documentos = cargarTextos(), maxFra
 export function contextoDocumental(consulta) {
   const docs = cargarTextos()
   const fragments = buscarEnBiblioteca(consulta, docs, 4)
+  const refs = obtenerReferencias()
   const lineas = [
     'FUENTES DOCUMENTALES DISPONIBLES:',
-    ...REFERENCIAS.map(
-      r => `- ${r.titulo} (${r.autor}) [${r.estado === 'incluido' ? 'disponible' : 'NO incluido en el proyecto'}]`,
+    ...refs.map(
+      r => `- ${r.titulo} (${r.autor}) [${r.estado === 'incluido' ? 'disponible' : 'NO disponible en el proyecto'}]`,
     ),
   ]
   if (docs.length) {
     lineas.push(
-      `Documentos importados por el usuario: ${docs.map(d => `${d.titulo} (${d.palabras} palabras)`).join('; ')}.`,
+      `Documentos cargados: ${docs
+        .map(d => `${d.titulo} (${d.palabras} palabras${d.origen === 'repositorio' ? ', repositorio' : ''})`)
+        .join('; ')}.`,
     )
   } else {
-    lineas.push('No hay documentos de texto importados: NO cites autores.')
+    lineas.push('No hay documentos cargados: NO cites autores.')
   }
   if (fragments.length) {
     lineas.push('FRAGMENTOS RECUPERADOS (usa solo estos textos para citas):')

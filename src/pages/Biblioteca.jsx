@@ -1,17 +1,20 @@
 import { useState } from 'react'
-import { useDatos, Panel, Campo, Boton, Aviso, Vacio, Insignia, confirmar } from '../ui.jsx'
+import { Panel, Campo, Boton, Aviso, Vacio, Insignia, confirmar } from '../ui.jsx'
 import {
-  REFERENCIAS,
+  obtenerReferencias,
+  documentosDelRepositorio,
   CRITERIOS_PROYECTO,
   cargarTextos,
+  cargarImportados,
   importarDocumento,
   eliminarDocumento,
   buscarEnBiblioteca,
 } from '../knowledge.js'
 
 export default function Biblioteca() {
-  const datos = useDatos()
-  const [documentos, setDocumentos] = useState(() => cargarTextos())
+  const referencias = obtenerReferencias()
+  const documentosRepo = documentosDelRepositorio()
+  const [importados, setImportados] = useState(() => cargarImportados())
   const [consulta, setConsulta] = useState('')
   const [resultados, setResultados] = useState(null)
   const [aviso, setAviso] = useState(null)
@@ -38,7 +41,7 @@ export default function Biblioteca() {
         contenido,
         origen: archivo.name,
       })
-      setDocumentos(cargarTextos())
+      setImportados(cargarImportados())
       setAviso({
         tipo: 'exito',
         texto: `Documento importado: «${doc.titulo}» (${doc.palabras} palabras). Ya es consultable por el entrenador IA.`,
@@ -53,8 +56,13 @@ export default function Biblioteca() {
 
   function borrar(id, titulo) {
     if (confirmar(`¿Eliminar el documento «${titulo}» de la biblioteca?`)) {
-      eliminarDocumento(id)
-      setDocumentos(cargarTextos())
+      try {
+        eliminarDocumento(id)
+      } catch (error) {
+        setAviso({ tipo: 'peligro', texto: error.message })
+        return
+      }
+      setImportados(cargarImportados())
       setResultados(null)
     }
   }
@@ -66,7 +74,7 @@ export default function Biblioteca() {
         descripcion="Referencias verificables y documentos importados. El entrenador IA consulta estos textos antes de recomendar."
       >
         <div className="lista mb-18">
-          {REFERENCIAS.map(r => (
+          {referencias.map(r => (
             <div key={r.id} className="fila">
               <div style={{ flex: 1, minWidth: 240 }}>
                 <div className="fila-titulo">
@@ -87,12 +95,13 @@ export default function Biblioteca() {
         </div>
 
         <Aviso tipo="aviso">
-          <strong>Transparencia:</strong> el archivo original del manual de Horacio E. Anselmi
-          (<em>Digital_de_FUERZA_POTENCIA_y_ACONDICIONA.pdf</em>) <strong>no estaba presente</strong> en este
-          repositorio (no existen las carpetas <code>agente/conocimientos/</code> ni{' '}
-          <code>agente/textos/</code>). Por eso no se incluyen citas textuales: inventarías frases
-          atribuidas al autor. Importa el texto abajo y el entrenador podrá citarlo con
-          referencia al documento.
+          <strong>Transparencia:</strong> el texto completo del manual de Horacio E. Anselmi
+          (<em>Digital_de_FUERZA_POTENCIA_y_ACONDICIONA.pdf</em>) <strong>no estaba presente</strong> en
+          este repositorio (no existen <code>agente/conocimientos/</code> ni{' '}
+          <code>agente/textos/</code>; lo verifiqué en main, ramas, releases y dentro del ZIP). Se
+          incluyó la <strong>referencia bibliográfica verificable</strong> y el mecanismo para cargar
+          el texto real: coloca <code>conocimientos/anselmi-manual.txt</code> y recompila — el
+          entrenador lo citará con documento. <strong>No se incluyen citas inventadas.</strong>
         </Aviso>
       </Panel>
 
@@ -169,7 +178,8 @@ export default function Biblioteca() {
             <div className="lista mt-18" role="region" aria-label="Resultados de búsqueda">
               {resultados.length === 0 ? (
                 <p className="texto-2">
-                  Sin coincidencias en los documentos importados. No se inventa contenido.
+                  Sin coincidencias en los documentos cargados (repositorio + importados). No se
+                  inventa contenido.
                 </p>
               ) : (
                 resultados.map((r, i) => (
@@ -185,15 +195,48 @@ export default function Biblioteca() {
         </Panel>
       </div>
 
-      <Panel titulo={`Documentos importados (${documentos.length})`} className="mt-18">
-        {documentos.length === 0 ? (
+      <Panel
+        titulo={`Documentos del repositorio (${documentosRepo.length})`}
+        descripcion="Carpeta conocimientos/ — se cargan automáticamente al compilar y se incluyen en cada consulta al entrenador IA."
+        className="mt-18"
+      >
+        {documentosRepo.length === 0 ? (
+          <Vacio titulo="Sin documentos en conocimientos/" />
+        ) : (
+          <div className="lista">
+            {documentosRepo.map(d => (
+              <div className="fila" key={d.id}>
+                <div style={{ flex: 1, minWidth: 220 }}>
+                  <div className="fila-titulo">
+                    {d.titulo} <Insignia tono="azul">repositorio</Insignia>
+                  </div>
+                  <div className="fila-detalle">
+                    {d.autor} · {d.palabras.toLocaleString('es-CO')} palabras · {d.caracteres}{' '}
+                    caracteres
+                  </div>
+                  <p className="texto-3 sin-margen" style={{ marginTop: 4 }}>
+                    {d.ruta}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      <Panel
+        titulo={`Documentos importados (${importados.length})`}
+        descripcion="Guardados solo en este navegador; no se publican en el repositorio."
+        className="mt-18"
+      >
+        {importados.length === 0 ? (
           <Vacio
             titulo="Sin documentos importados"
-            texto="Importa el texto del manual u otro material (.txt/.md) para habilitar citas verificables en el entrenador IA."
+            texto="Además de la carpeta conocimientos/, puedes importar el texto del manual u otro material (.txt/.md) aquí: queda solo en tu navegador y habilita citas verificables."
           />
         ) : (
           <div className="lista">
-            {documentos.map(d => (
+            {importados.map(d => (
               <div className="fila" key={d.id}>
                 <div style={{ flex: 1, minWidth: 220 }}>
                   <div className="fila-titulo">{d.titulo}</div>
@@ -224,7 +267,9 @@ export default function Biblioteca() {
           ))}
         </ul>
         <p className="texto-3">
-          Contexto cargado en el entrenador: {datos.biblioteca?.length ?? 0} entrada(s) internas.
+          Documentos consultables por el entrenador en este momento:{' '}
+          {cargarTextos().length} ({documentosRepo.length} del repositorio + {importados.length}{' '}
+          importados) · {CRITERIOS_PROYECTO.length} criterios internos.
         </p>
       </Panel>
     </>

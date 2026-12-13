@@ -12,7 +12,7 @@
 |---|---|
 | `npm install` | ✅ 128 paquetes instalados |
 | `npm run lint` (oxlint, 24 archivos) | ✅ **0 errores, 0 avisos** |
-| `npm test` (Vitest) | ✅ **51/51 pruebas en 4 archivos** |
+| `npm test` (Vitest) | ✅ **60/60 pruebas en 5 archivos** |
 | `npm run build` (Vite) | ✅ compilación limpia · `dist/` 334 KB JS + 16 KB CSS (gzip 100 KB + 4 KB) |
 | `npm run preview` + verificación HTTP | ✅ `index.html` 200 · JS 200 · CSS 200 · foto 200 · rutas relativas (`./assets`) |
 
@@ -35,14 +35,14 @@ Duración total de la suite: ≈ 7 s.
 | 9 | Generación de propuestas | ✅ | Tests: borrador local de 12 sesiones/4 semanas generado y guardado como **pendiente** |
 | 10 | Validación de rutinas | ✅ | Tests: fechas inválidas, sin nombre, sin repeticiones **ni** segundos → rechazados; trabajos por segundos aceptados |
 | 11 | Aprobación manual | ✅ | Tests: nada entra al calendario antes de aprobar; al aprobar integra como *Programada*; rechazo con motivo; propuesta no aprobada no integra |
-| 12 | Recuperación documental | ✅ | Test: búsqueda en biblioteca sin documentos importados → mensaje explícito «sin coincidencias», sin inventar contenido; importación y búsqueda de textos cubiertas por `knowledge.js` |
+| 12 | Recuperación documental | ✅ | Suite `knowledge.test.js` (9 pruebas): documentos de `conocimientos/` cargados al compilar, búsqueda de fragmentos reales con cita al documento, contexto documental inyectado en los prompts de Gemini, importación/eliminación de documentos del usuario y bloqueo de borrado de los del repositorio |
 | 13 | Integración con Gemini | ⚠️ **parcial** | Frontend completo y probado (estados de error, sin conexión, generación, validación). **La conexión real NO se probó**: requiere desplegar `serverless/` y tu `GEMINI_API_KEY`. No se afirma que funcione en producción. |
 | 14 | Compatibilidad móvil | ✅* | Diseño responsive por CSS (breakpoints 940/860/520 px, menú lateral colapsable, tablas con scroll, cuadrícula compacta) verificado en el código; *no hay navegador físico en el entorno* |
 | 15 | Ausencia de errores críticos | ✅ | Suite completa sin excepciones; lint 0; navegación con captura de errores = 0 |
 
 ---
 
-## 3. Detalle de las 51 pruebas
+## 3. Detalle de las 60 pruebas
 
 ### `tests/store.test.js` (9)
 Creación de estado · migración v1→v2 sin pérdidas (perfil, calendario, gimnasio, registros sueltos, propuestas) · suscriptores · error claro de cuota · exportación v2 · rechazo de respaldos ajenos/corruptos · importación v2 · **importación del formato v1 original** · colecciones completas.
@@ -52,6 +52,14 @@ Propuesta válida sin pesos · sin nombre/sesiones · sin reps ni segundos · is
 
 ### `tests/stats.test.js` (12)
 Sin datos → sin cifras · lunes de semana · agrupación de cargas solo de realizadas · ACWR insuficiente → null · ACWR con historial · cumplimiento · distribución por tipo · progreso por ejercicio · RPE promedio (descarta valores fuera de 1–10) · estado del mesociclo · próximas actividades · alerta de RPE ≥ 8 consecutivos.
+
+### `tests/knowledge.test.js` (9)
+Carga de `conocimientos/*.txt` al compilar · referencia bibliográfica de Anselmi
+incluida con ISBN y fuentes · estado honesto del manual (no cargado) · búsqueda
+recuperable de fragmentos reales · sin resultados inventados · contexto documental
+para Gemini (fuentes + fragmentos + regla anti-citas) · importar/eliminar
+documentos del usuario · bloqueo de borrado de documentos del repositorio ·
+rechazo de archivos demasiado cortos.
 
 ### `tests/app.test.jsx` (17)
 Portada e identidad · navegación de las 12 secciones · perfil · calendario (alta + validación RPE) · fútbol · gimnasio · plan · estados vacíos · entrenador IA (conexión obligatoria + borrador local etiquetado) · chat sin conexión · **flujo completo propuesta → aprobación → calendario** · exportación de respaldo · importación inválida sin daños · biblioteca · cuadrícula y filtros · persistencia inicial.
@@ -85,9 +93,11 @@ Rutas relativas (`./assets/…`) confirmadas ⇒ compatible con
 3. **Prueba en dispositivos físicos.** No hay navegador real en el entorno; la
    compatibilidad móvil se verificó por diseño CSS (media queries) y por la
    estructura semántica de la interfaz.
-4. **Manual de Anselmi.** El archivo no existía en el repositorio: no se
-   incluyeron citas para no inventarlas; sí se implementó la importación y el
-   índice recuperable.
+4. **Manual de Anselmi.** Verificado (main, ramas, releases, ZIP, workspace): el
+   archivo no existía en el repositorio. Se incluyó la referencia bibliográfica
+   verificable y el mecanismo `conocimientos/anselmi-manual.txt`; el texto
+   completo espera tu copia legal para no redistribuir obras con derechos ni
+   inventar citas.
 
 ---
 
@@ -96,7 +106,7 @@ Rutas relativas (`./assets/…`) confirmadas ⇒ compatible con
 | Pendiente | Motivo | Qué falta |
 |---|---|---|
 | Entrenador IA con Gemini en producción | Requiere credenciales externas | Desplegar `serverless/` (gratis), guardar `GEMINI_API_KEY`, pegar la URL en *Conexión* |
-| Citar el manual de Anselmi | El PDF/texto no estaba en el repositorio | Importar `Digital_de_FUERZA_POTENCIA_y_ACONDICIONA.txt` en *Biblioteca* |
+| Citar el manual de Anselmi (texto completo) | El PDF/texto no estaba en el repositorio y el libro está bajo derechos de autor | Colocar tu copia legal como `conocimientos/anselmi-manual.txt` y recompilar (o importarla desde *Biblioteca*, solo en tu navegador). La referencia bibliográfica verificable ya está incluida y probada. |
 | Sincronización entre dispositivos | Decisión de diseño (sin servidores de datos) | Exportar/importar respaldos; futura opción: sincronía mediante algún backend (no implementada a propósito) |
 | Importar PDF directamente | Requeriría una librería pesada de parsing | Convertir a .txt/.md e importar |
 | Notificaciones/recordatorios | Requiere permisos del navegador y servicio push | Futura mejora |
