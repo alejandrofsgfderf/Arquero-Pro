@@ -36,6 +36,11 @@ jobs:
       - name: Compilar
         run: npm run build
 
+      - name: Preparar GitHub Pages (lo activa si aún no existe)
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
       - name: Subir artefacto de Pages
         uses: actions/upload-pages-artifact@v3
         with:
