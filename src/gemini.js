@@ -1,9 +1,17 @@
 // ============================================================
 // ARQUERO PRO — Cliente del entrenador IA (Gemini).
 //
-// La clave NUNCA vive en el código del navegador. La app se
-// conecta a un "proxy" (función serverless) que guarda la clave
-// en sus secretos. Ver serverless/ en la raíz del proyecto.
+// Soporta DOS canales (ver README, "Arquitectura de IA"):
+//   1. PROXY (proxyUrl): el frontend llama a una función serverless
+//      que guarda la clave en sus secretos. La clave NUNCA llega
+//      al navegador. Ver serverless/ en la raíz del proyecto.
+//   2. DIRECTO (claveDirecta): el navegador llama a Google con la
+//      clave cifrada en localStorage (src/secrets.js) mediante el
+//      encabezado x-goog-api-key. La clave viaja solo entre tu
+//      navegador y Google; jamás pasa por el repositorio ni por
+//      GitHub Pages (que solo sirve archivos estáticos).
+//
+// Si no hay ningún canal, no se inventa ninguna respuesta.
 // ============================================================
 
 import { contextoDocumental } from './knowledge.js'
@@ -15,19 +23,103 @@ export const MODELOS_SUGERIDOS = [
   'gemini-1.5-flash',
 ]
 
-/**
- * Llamada al proxy configurado por el usuario.
- * Contrato del proxy:
- *   POST {proxyUrl}  body: { model, system, messages:[{role,content}] }
- *   resp: { reply: string }   |   { error: string }
- *   GET  {proxyUrl}  resp: { models: string[] }  (opcional)
- */
-export async function consultarGemini({ proxyUrl, modelo, system, messages, timeoutMs = 60000 }) {
-  if (!proxyUrl || !/^https?:\/\//i.test(proxyUrl)) {
+const URL_DIRECTA = 'https://generativelanguage.googleapis.com/v1beta'
+
+const urlProxyValida = (u) => Boolean(u && /^https?:\/\//i.test(u))
+
+// ------------------------------------------------------------
+// Canal 1: modo directo (clave cifrada en el navegador)
+// ------------------------------------------------------------
+
+const encabezadosDirectos = (clave) => ({
+  'Content-Type': 'application/json',
+  'x-goog-api-key': clave,
+})
+
+/** Lista modelos con la clave directa (valida la clave contra Google). */
+export async function listarModelosDirectos(clave) {
+  if (!clave) throw new Error('No hay ninguna clave desbloqueada en este navegador.')
+  const r = await fetch(`${URL_DIRECTA}/models?pageSize=100`, {
+    method: 'GET',
+    headers: encabezadosDirectos(clave),
+  })
+  if (!r.ok) {
     throw new Error(
-      'Sin conexión a IA: configura la URL del servicio en Ajustes del entrenador.',
+      `Gemini rechazó la clave (${r.status}). Revisa que la clave sea válida y esté activa en AI Studio.`,
     )
   }
+  const d = await r.json()
+  const nombres = (d.models || [])
+    .map(m => (m.name || '').replace(/^models\//, ''))
+    .filter(n => n.includes('gemini') && !n.includes('embedding'))
+  if (!nombres.length) {
+    throw new Error('La clave funciona pero no devuelve modelos de generación.')
+  }
+  return nombres
+}
+
+async function pedirAlModeloDirecto({ clave, modelo, system, messages, timeoutMs }) {
+  const control = new AbortController()
+  const temporizador = setTimeout(() => control.abort(), timeoutMs)
+  try {
+    const respuesta = await fetch(
+      `${URL_DIRECTA}/models/${modelo}:generateContent`,
+      {
+        method: 'POST',
+        headers: encabezadosDirectos(clave),
+        body: JSON.stringify({
+          contents: (messages || []).map(m => ({
+            role: m.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: String(m.content ?? m.texto ?? '') }],
+          })),
+          ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+          generationConfig: { temperature: 0.8, maxOutputTokens: 1024 },
+        }),
+        signal: control.signal,
+      },
+    )
+    const texto = await respuesta.text()
+    let datos = null
+    try {
+      datos = JSON.parse(texto)
+    } catch {
+      datos = null
+    }
+    if (!respuesta.ok) {
+      const detalle = datos?.error?.message || texto.slice(0, 200) || `HTTP ${respuesta.status}`
+      if (respuesta.status === 400 || respuesta.status === 403) {
+        throw new Error(
+          `Gemini rechazó la solicitud (${respuesta.status}). Suele ser una clave inválida o un modelo no disponible. ${detalle}`,
+        )
+      }
+      throw new Error(`El servicio de IA respondió con error: ${detalle}`)
+    }
+    const partes = datos?.candidates?.[0]?.content?.parts || []
+    const reply = partes.map(p => p.text || '').join('').trim()
+    if (!reply) {
+      throw new Error('Gemini respondió vacío (posible filtro de seguridad o límite de uso).')
+    }
+    return reply
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error('La consulta al entrenador IA tardó demasiado. Inténtalo de nuevo.')
+    }
+    if (error instanceof TypeError) {
+      throw new Error(
+        'No se pudo contactar con Google desde el navegador (red o bloqueo). Prueba el modo proxy en Conexión.',
+      )
+    }
+    throw error
+  } finally {
+    clearTimeout(temporizador)
+  }
+}
+
+// ------------------------------------------------------------
+// Canal 2: proxy serverless
+// ------------------------------------------------------------
+
+async function pedirAlProxy({ proxyUrl, modelo, system, messages, timeoutMs }) {
   const control = new AbortController()
   const temporizador = setTimeout(() => control.abort(), timeoutMs)
   try {
@@ -69,6 +161,38 @@ export async function consultarGemini({ proxyUrl, modelo, system, messages, time
   } finally {
     clearTimeout(temporizador)
   }
+}
+
+/**
+ * Pregunta al modelo por el canal disponible (si hay proxy y clave, usa
+ * el proxy y, si falla, intenta con la clave directa).
+ * Sin ningún canal → error honesto; nunca se simula una respuesta de IA.
+ */
+export async function consultarGemini({
+  proxyUrl,
+  claveDirecta,
+  modelo,
+  system,
+  messages,
+  timeoutMs = 60000,
+} = {}) {
+  if (urlProxyValida(proxyUrl)) {
+    try {
+      return await pedirAlProxy({ proxyUrl, modelo, system, messages, timeoutMs })
+    } catch (error) {
+      if (!claveDirecta) throw error
+      // respaldo con la clave directa
+    }
+  }
+  if (claveDirecta) {
+    return pedirAlModeloDirecto({ clave: claveDirecta, modelo, system, messages, timeoutMs })
+  }
+  if (urlProxyValida(proxyUrl)) {
+    throw new Error('Sin conexión a IA: no hay clave directa disponible como respaldo.')
+  }
+  throw new Error(
+    'Sin conexión a IA: guarda tu clave de Gemini en «Conexión» o configura la URL del proxy.',
+  )
 }
 
 /** Consulta opcional de modelos disponibles en el proxy. */
@@ -271,7 +395,7 @@ export function extraerJSON(texto) {
 }
 
 /** Genera una propuesta con Gemini a partir de los datos reales. */
-export async function generarPropuesta({ proxyUrl, modelo, datos, objetivo, sesionesSemana, tipo }) {
+export async function generarPropuesta({ proxyUrl, claveDirecta, modelo, datos, objetivo, sesionesSemana, tipo }) {
   const documentos = contextoDocumental(objetivo || 'planificación fuerza potencia arquero')
   const sistema = promptSistema(datos, 1)
   const user = [
@@ -289,6 +413,7 @@ export async function generarPropuesta({ proxyUrl, modelo, datos, objetivo, sesi
 
   const respuesta = await consultarGemini({
     proxyUrl,
+    claveDirecta,
     modelo,
     system: sistema,
     messages: [{ role: 'user', content: user }],
@@ -297,7 +422,7 @@ export async function generarPropuesta({ proxyUrl, modelo, datos, objetivo, sesi
 }
 
 /** Conversación libre con el entrenador. */
-export async function conversar({ proxyUrl, modelo, datos, historial, pregunta, documentosActivos }) {
+export async function conversar({ proxyUrl, claveDirecta, modelo, datos, historial, pregunta, documentosActivos }) {
   const sistema = promptSistema(datos, documentosActivos)
   const contexto = construirContexto(datos)
   const messages = [
@@ -309,5 +434,5 @@ export async function conversar({ proxyUrl, modelo, datos, historial, pregunta, 
       .map(m => ({ role: m.rol === 'usuario' ? 'user' : 'assistant', content: m.texto })),
     { role: 'user', content: pregunta },
   ]
-  return consultarGemini({ proxyUrl, modelo, system: sistema, messages })
+  return consultarGemini({ proxyUrl, claveDirecta, modelo, system: sistema, messages })
 }

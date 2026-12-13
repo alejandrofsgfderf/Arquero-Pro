@@ -23,7 +23,7 @@ una URL y funciona en computadores, tablets y celulares.
 | 7 | **Estadísticas** | Sesiones, volumen, minutos, distribución, cumplimiento y progreso — **solo con registros reales**; sin datos muestra «—». |
 | 8 | **Cargas y recuperación** | Carga semanal (duración × RPE), ratio aguda/crónica (ACWR), rachas y alertas derivadas de tus registros. |
 | 9 | **Biblioteca** | Documentos de la carpeta `conocimientos/` (se cargan solos al compilar) + importación de textos (.txt/.md) + búsqueda de fragmentos con cita al documento; todo se inyecta en los prompts del entrenador IA. |
-| 10 | **Entrenador IA** | Gemini vía proxy seguro: conversación con contexto real y generación de propuestas JSON validadas. |
+| 10 | **Entrenador IA** | Gemini por **clave directa cifrada en tu navegador** o por **proxy seguro** (opcional): conversación con contexto real y generación de propuestas JSON validadas. |
 | 11 | **Propuestas** | Cola de aprobación: revisar, editar (fechas, series, **pesos**), aprobar o rechazar. **Nada entra al plan o calendario sin aprobación.** |
 | 12 | **Respaldo** | Exportar/importar JSON con validación y confirmación; compatible con los respaldos de la versión 1. |
 
@@ -45,7 +45,7 @@ para exportar un archivo JSON y llevarlo a otro equipo. No hay nube en esta vers
 ```bash
 npm install
 npm run dev      # desarrollo
-npm test         # 51 pruebas (vitest + testing-library)
+npm test         # 73 pruebas (vitest + testing-library)
 npm run build    # compila a dist/
 npm run lint     # oxlint
 npm run preview  # sirve dist/ en http://localhost:4173
@@ -60,12 +60,14 @@ src/
   stats.js        estadísticas y control de cargas (solo datos reales)
   planning.js     validación de propuestas + flujo de aprobación + borrador local
   knowledge.js    biblioteca documental (repositorio + importados) y recuperación
-  gemini.js       cliente del proxy Gemini + prompts + contexto real
+  gemini.js       cliente Gemini (canal directo y proxy) + prompts + contexto real
+  secrets.js      cifrado local de la clave API (AES-256-GCM + PBKDF2)
   ui.jsx          componentes compartidos, ruteo por hash, gráficos SVG
   App.jsx         maquetación, navegación lateral/responsiva
   pages/          los 12 módulos
-tests/            pruebas de almacén, planificación, estadísticas, conocimiento e interfaz
-serverless/       proxy de Gemini (Cloudflare Workers / Vercel)
+tests/            pruebas de almacén, planificación, estadísticas, conocimiento,
+                  cifrado/canal directo e interfaz
+serverless/       proxy opcional de Gemini (Cloudflare Workers / Vercel)
 .github/workflows/deploy.yml  publicación automática en GitHub Pages
 ```
 
@@ -89,10 +91,29 @@ npm run build
 
 ---
 
-## 4. Entrenador IA (Gemini) — qué falta configurar
+## 4. Entrenador IA (Gemini) — cómo activarlo
 
-La clave de Gemini **no está ni puede estar** en el código público. Debes desplegar
-el proxy incluido en [`serverless/`](serverless/README.md) (gratis):
+La clave de Gemini **no está ni puede estar** en el código público. Hay dos
+canales (en la app: **Entrenador IA → Conexión**):
+
+### Canal 1 — Clave directa (el más fácil; empieza por aquí)
+
+1. Consigue tu clave en <https://aistudio.google.com/apikey>.
+2. En la app: **Conexión → Canal 1** → pega la clave, elige una **contraseña
+   maestra** (mínimo 6 caracteres) y pulsa *Guardar cifrada y verificar*.
+3. Listo: la app verifica la clave contra Google y ya puedes conversar.
+
+**Dónde queda la clave:** cifrada con AES-256-GCM + PBKDF2 (310.000
+iteraciones) en el `localStorage` de **tu navegador**, protegida por tu
+contraseña maestra. La contraseña nunca se guarda. En el repositorio, en
+GitHub Pages y en el código **no hay nada**: la app viaja directamente de tu
+navegador a Google con el encabezado `x-goog-api-key`, sin pasar por
+servidores intermedios. Si olvidas la contraseña, vuelve a pegar la clave y
+creas otra.
+
+### Canal 2 — Proxy serverless (opcional, más seguro para compartir)
+
+La clave vive en el servidor y **nunca** llega al navegador. Gratis:
 
 ```bash
 # Opción recomendada: Cloudflare Workers
@@ -101,15 +122,16 @@ wrangler deploy serverless/cloudflare-worker.js --name arquero-pro-proxy
 wrangler secret put GEMINI_API_KEY     # clave de https://aistudio.google.com/apikey
 ```
 
-Luego, en la app: **Entrenador IA → Conexión** → pega la URL → *Probar conexión* →
-Guardar.
+Luego en la app: **Conexión → Canal 2** → pega la URL → *Probar conexión* →
+Guardar. Si hay URL válida se usa el proxy primero; si falla, se usa la clave
+directa como respaldo. Detalles: [`serverless/README.md`](serverless/README.md).
 
-**Estado:** el frontend está implementado y probado (validación, errores de red,
-estados de carga, generación y aprobación de propuestas). La conexión real con
-Gemini **no pudo probarse en este entorno** porque requiere tu clave y el proxy
-desplegado; mientras no exista, el entrenador funciona en modo *borrador local*
-etiquetado («sin IA») para propuestas básicas. Instrucciones exactas:
-[`serverless/README.md`](serverless/README.md).
+**Estado:** el frontend está implementado y probado (cifrado local, validación,
+errores de red, estados de carga, generación y aprobación de propuestas; 73
+pruebas automatizadas). La conexión real con Gemini **no pudo probarse en este
+entorno** porque la red del entorno no alcanza a Google: verifícala en la app
+con el botón *Probar conexión*. Mientras no haya canal, el entrenador funciona
+en modo *borrador local* etiquetado («sin IA»).
 
 ---
 

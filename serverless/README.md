@@ -1,9 +1,14 @@
-# Servicio proxy de Gemini para ARQUERO PRO
+# Servicio proxy de Gemini para ARQUERO PRO — OPCIONAL
 
-La aplicación es 100% estática (GitHub Pages) y **no puede guardar la clave de
-Gemini en el navegador**. Este directorio contiene un servicio intermediario
-(sencillo y de nivel gratuito) que guarda la clave en sus secretos y hace las
-llamadas a Gemini por ti.
+> **Este proxy es el Canal 2 (opcional).** La app ya incluye el **Canal 1**:
+> guardar tu clave cifrada en tu navegador (*Entrenador IA → Conexión →
+> Canal 1*) y llamar a Google directamente desde tu equipo. Usa el proxy si
+> prefieres que la clave **no exista ni cifrada en el navegador** (p. ej. para
+> compartir la app).
+
+La aplicación es 100% estática (GitHub Pages). Este directorio contiene un
+servicio intermediario (sencillo y de nivel gratuito) que guarda la clave en
+sus secretos y hace las llamadas a Gemini por ti.
 
 ```
 Navegador (ARQUERO PRO)  ──POST──▶  Proxy (tu clave aquí)  ──▶  Gemini API

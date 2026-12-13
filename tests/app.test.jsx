@@ -214,6 +214,20 @@ describe('ARQUERO PRO — interfaz', () => {
     expect(sinPesos).toBe(true)
   })
 
+  it('la pestaña Conexión ofrece el canal de clave directa cifrada', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    await navegarA(user, 'Entrenador IA')
+    await user.click(screen.getByRole('button', { name: 'Conexión' }))
+    expect(screen.getByText(/Canal 1 — Clave directa/)).toBeTruthy()
+    expect(screen.getByLabelText(/Tu clave de Gemini/)).toBeTruthy()
+    expect(screen.getByLabelText(/Contraseña maestra/)).toBeTruthy()
+    expect(
+      screen.getByText(/Nunca se guarda en el repositorio/i),
+    ).toBeTruthy()
+    expect(screen.getByText(/Canal 2 — Proxy/)).toBeTruthy()
+  })
+
   it('el chat sin conexión muestra instrucciones en lugar de fallar en silencio', async () => {
     const user = userEvent.setup()
     renderApp()
@@ -225,7 +239,9 @@ describe('ARQUERO PRO — interfaz', () => {
     )
     await user.click(screen.getByRole('button', { name: 'Enviar' }))
     await waitFor(() =>
-      expect(screen.getByText(/Configura primero la URL del servicio de IA/i)).toBeTruthy(),
+      expect(
+        screen.getByText(/Configura primero la clave de Gemini o el proxy/i),
+      ).toBeTruthy(),
     )
   })
 

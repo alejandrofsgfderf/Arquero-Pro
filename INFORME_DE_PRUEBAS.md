@@ -11,9 +11,9 @@
 | Comando | Resultado |
 |---|---|
 | `npm install` | ✅ 128 paquetes instalados |
-| `npm run lint` (oxlint, 24 archivos) | ✅ **0 errores, 0 avisos** |
-| `npm test` (Vitest) | ✅ **60/60 pruebas en 5 archivos** |
-| `npm run build` (Vite) | ✅ compilación limpia · `dist/` 334 KB JS + 16 KB CSS (gzip 100 KB + 4 KB) |
+| `npm run lint` (oxlint, 27 archivos) | ✅ **0 errores, 0 avisos** |
+| `npm test` (Vitest) | ✅ **73/73 pruebas en 6 archivos** |
+| `npm run build` (Vite) | ✅ compilación limpia · `dist/` 349 KB JS + 16 KB CSS (gzip 105 KB + 4 KB) |
 | `npm run preview` + verificación HTTP | ✅ `index.html` 200 · JS 200 · CSS 200 · foto 200 · rutas relativas (`./assets`) |
 
 Duración total de la suite: ≈ 7 s.
@@ -36,13 +36,13 @@ Duración total de la suite: ≈ 7 s.
 | 10 | Validación de rutinas | ✅ | Tests: fechas inválidas, sin nombre, sin repeticiones **ni** segundos → rechazados; trabajos por segundos aceptados |
 | 11 | Aprobación manual | ✅ | Tests: nada entra al calendario antes de aprobar; al aprobar integra como *Programada*; rechazo con motivo; propuesta no aprobada no integra |
 | 12 | Recuperación documental | ✅ | Suite `knowledge.test.js` (9 pruebas): documentos de `conocimientos/` cargados al compilar, búsqueda de fragmentos reales con cita al documento, contexto documental inyectado en los prompts de Gemini, importación/eliminación de documentos del usuario y bloqueo de borrado de los del repositorio |
-| 13 | Integración con Gemini | ⚠️ **parcial** | Frontend completo y probado (estados de error, sin conexión, generación, validación). **La conexión real NO se probó**: requiere desplegar `serverless/` y tu `GEMINI_API_KEY`. No se afirma que funcione en producción. |
+| 13 | Integración con Gemini | ⚠️ **parcial** | Frontend completo y probado con dobles de red: cifrado local de la clave (AES-256-GCM + PBKDF2), canal directo (`x-goog-api-key`, sin clave en la URL), respaldo automático del proxy a la clave directa, estados de error, generación y validación. **La llamada real NO se probó**: la red del entorno no alcanza a Google ni permite desplegar `serverless/`. Verifícalo en la app con *Probar conexión*. No se afirma que funcione en producción. |
 | 14 | Compatibilidad móvil | ✅* | Diseño responsive por CSS (breakpoints 940/860/520 px, menú lateral colapsable, tablas con scroll, cuadrícula compacta) verificado en el código; *no hay navegador físico en el entorno* |
 | 15 | Ausencia de errores críticos | ✅ | Suite completa sin excepciones; lint 0; navegación con captura de errores = 0 |
 
 ---
 
-## 3. Detalle de las 60 pruebas
+## 3. Detalle de las 73 pruebas
 
 ### `tests/store.test.js` (9)
 Creación de estado · migración v1→v2 sin pérdidas (perfil, calendario, gimnasio, registros sueltos, propuestas) · suscriptores · error claro de cuota · exportación v2 · rechazo de respaldos ajenos/corruptos · importación v2 · **importación del formato v1 original** · colecciones completas.
@@ -61,8 +61,18 @@ para Gemini (fuentes + fragmentos + regla anti-citas) · importar/eliminar
 documentos del usuario · bloqueo de borrado de documentos del repositorio ·
 rechazo de archivos demasiado cortos.
 
-### `tests/app.test.jsx` (17)
-Portada e identidad · navegación de las 12 secciones · perfil · calendario (alta + validación RPE) · fútbol · gimnasio · plan · estados vacíos · entrenador IA (conexión obligatoria + borrador local etiquetado) · chat sin conexión · **flujo completo propuesta → aprobación → calendario** · exportación de respaldo · importación inválida sin daños · biblioteca · cuadrícula y filtros · persistencia inicial.
+### `tests/secrets.test.js` (12)
+Cifrado/descifrado de la clave con contraseña maestra · rechazo de contraseña
+equivocada · exigencia de 6 caracteres · **la clave nunca aparece en claro en
+localStorage/sessionStorage** · guardado por pestaña opcional · bloqueo/borrado
+completos · desbloqueo con contraseña · **supervivencia a recarga (módulo
+nuevo)** · validación de la clave contra Google (encabezado `x-goog-api-key`,
+sin clave en la URL) · rechazo 403 con mensaje claro · generación de contenido
+(mapeo de roles, systemInstruction) · error honesto sin canal · **respaldo del
+proxy a la clave directa**.
+
+### `tests/app.test.jsx` (18)
+Portada e identidad · navegación de las 12 secciones · perfil · calendario (alta + validación RPE) · fútbol · gimnasio · plan · estados vacíos · entrenador IA (conexión obligatoria + borrador local etiquetado) · chat sin conexión · **flujo completo propuesta → aprobación → calendario** · exportación de respaldo · importación inválida sin daños · biblioteca · cuadrícula y filtros · persistencia inicial · **pestaña Conexión con canal de clave directa cifrada**.
 
 ---
 
@@ -82,11 +92,13 @@ Rutas relativas (`./assets/…`) confirmadas ⇒ compatible con
 
 ## 5. Lo que NO se pudo verificar (sin fingirlo)
 
-1. **Conexión real con Gemini.** No existe clave API ni proxy desplegado en este
-   entorno. Todo el flujo del lado del cliente está implementado y probado con
-   dobles de red (errores HTTP, sin conexión, respuestas vacías, JSON mal formado),
-   pero la llamada real queda pendiente de desplegar `serverless/` (instrucciones
-   en `serverless/README.md`).
+1. **Conexión real con Gemini.** La red de este entorno solo alcanza GitHub,
+   npm y PyPI: no llega a `generativelanguage.googleapis.com` ni permite
+   desplegar `serverless/`. Todo el flujo (cifrado local, canal directo,
+   proxy con respaldo) está implementado y probado con dobles de red (errores
+   HTTP, 403, sin conexión, respuestas vacías, JSON mal formado), pero la
+   llamada real queda pendiente de probarla **en la app** con *Probar
+   conexión* (canal 1) o desplegando `serverless/` (canal 2).
 2. **Despliegue real en GitHub Pages.** La configuración (workflow, `base: './'`,
    rutas hash) está lista y el build se verificó, pero el primer push a `main`
    es el que publicará.
@@ -105,7 +117,7 @@ Rutas relativas (`./assets/…`) confirmadas ⇒ compatible con
 
 | Pendiente | Motivo | Qué falta |
 |---|---|---|
-| Entrenador IA con Gemini en producción | Requiere credenciales externas | Desplegar `serverless/` (gratis), guardar `GEMINI_API_KEY`, pegar la URL en *Conexión* |
+| Entrenador IA con Gemini en producción | Requiere tu clave API (no puede vivir en el código público) | **Canal 1 (2 minutos):** en la app, *Conexión → Canal 1*, pega la clave y define una contraseña maestra → *Guardar cifrada y verificar*. **Canal 2 (opcional):** desplegar `serverless/` y pegar la URL en *Conexión*. La llamada real no se pudo probar desde este entorno (red restringida). |
 | Citar el manual de Anselmi (texto completo) | El PDF/texto no estaba en el repositorio y el libro está bajo derechos de autor | Colocar tu copia legal como `conocimientos/anselmi-manual.txt` y recompilar (o importarla desde *Biblioteca*, solo en tu navegador). La referencia bibliográfica verificable ya está incluida y probada. |
 | Sincronización entre dispositivos | Decisión de diseño (sin servidores de datos) | Exportar/importar respaldos; futura opción: sincronía mediante algún backend (no implementada a propósito) |
 | Importar PDF directamente | Requeriría una librería pesada de parsing | Convertir a .txt/.md e importar |
