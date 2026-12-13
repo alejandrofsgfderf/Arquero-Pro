@@ -1,0 +1,114 @@
+{
+  "aplicacion": "ARQUERO PRO",
+  "version": 1,
+  "fecha": "2026-12-13T02:14:06.683Z",
+  "datos": {
+    "arqueroProPerfil": {
+      "edad": "",
+      "peso": "",
+      "estatura": "180",
+      "experiencia": "",
+      "lesiones": "",
+      "futbol": "",
+      "gimnasio": "",
+      "objetivos": ""
+    },
+    "arqueroProCalendario": [
+      {
+        "id": "81bc5bee-324c-435f-9ffd-4b6bdeec0044",
+        "fecha": "2026-12-12",
+        "tipo": "Gimnasio",
+        "duracion": 90,
+        "intensidad": "Media",
+        "estado": "Realizada"
+      },
+      {
+        "id": "a921cdeb-291c-411b-8df3-25f0a8e9cc89",
+        "fecha": "2026-12-14",
+        "tipo": "Fútbol",
+        "duracion": 100,
+        "intensidad": "Alta"
+      },
+      {
+        "id": "83976f1d-e5f4-426c-bee8-0e3d2a890087",
+        "fecha": "2026-12-15",
+        "tipo": "Fútbol",
+        "duracion": 60,
+        "intensidad": "Media",
+        "rpe": 7
+      }
+    ],
+    "arqueroProPlanMensual": [
+      {
+        "semana": 1,
+        "objetivo": "Desarrollo de fuerza",
+        "sesiones": ""
+      },
+      {
+        "semana": 2,
+        "objetivo": "",
+        "sesiones": ""
+      },
+      {
+        "semana": 3,
+        "objetivo": "",
+        "sesiones": ""
+      },
+      {
+        "semana": 4,
+        "objetivo": "",
+        "sesiones": ""
+      }
+    ],
+    "arqueroProEntrenamientos": [
+      {
+        "id": "93a90257-06b8-4b6f-bdbe-8252174a423d",
+        "fecha": "2026-12-12",
+        "ejercicio": "sentadilla",
+        "series": 3,
+        "repeticiones": 8,
+        "peso": 40,
+        "esfuerzo": 7
+      }
+    ],
+    "arqueroProSesionesGimnasio": [
+      {
+        "id": "0b5f091c-08fe-454c-a1c9-6e40d77311eb",
+        "fecha": "2026-12-12",
+        "nombre": "Gimnasio",
+        "ejercicios": [
+          {
+            "id": "bf56cb3f-15b3-4b00-8e53-3f1250f9393f",
+            "nombre": "sentadilla",
+            "objetivo": "Fuerza",
+            "series": [
+              {
+                "id": "f15fb958-59c3-4f28-a73e-126e6e05ed63",
+                "peso": 40,
+                "repeticiones": 8
+              },
+              {
+                "id": "6d1f0ba7-7ff9-4437-9fda-77bf952ad1b1",
+                "peso": 40,
+                "repeticiones": 8
+              }
+            ]
+          },
+          {
+            "id": "7e6d0fbb-46b1-4ef5-aca5-55aed7c24d8a",
+            "nombre": "press de banca",
+            "objetivo": "Fuerza",
+            "series": [
+              {
+                "id": "453bb616-f00d-4580-b4dd-7714197f1c2d",
+                "peso": 30,
+                "repeticiones": 10
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "arqueroProRutinasIA": []
+  }
+}
