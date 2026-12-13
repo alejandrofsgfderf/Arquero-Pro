@@ -1,0 +1,65 @@
+Título: Manual digital de FUERZA, POTENCIA y ACONDICIONAMIENTO FÍSICO — referencia bibliográfica
+Autor: Horacio E. Anselmi
+Origen: referencia verificable recopilada para ARQUERO PRO (no contiene el texto del libro)
+
+==================================================================
+REFERENCIA BIBLIOGRÁFICA VERIFICABLE
+==================================================================
+
+Obra: "Manual digital de Fuerza, Potencia y Acondicionamiento Físico"
+Autor: Prof. Horacio E. Anselmi
+ISBN: 950-43-7504-9
+Editorial / edición: Versión digital por Grupo Sobre Entrenamiento
+  (www.sobreentrenamiento.com); 1ª edición digital de la 8ª edición en papel.
+  Depósito de ley 11.723. Todos los derechos reservados.
+Ediciones catalogadas: 6ª edición (Buenos Aires, 2000, 179 p.) y
+  edición digital de 128 páginas.
+
+Fuentes de la referencia (consultadas el 2026-12-13):
+  - Ficha en Academia.edu: "Digital de FUERZA, POTENCIA y ACONDICIONAMIENTO
+    FÍSICO VERSIÓN DIGITAL EN ESPAÑOL" (128 págs., copyright Horacio Anselmi,
+    ISBN 950-43-7504-9):
+    https://www.academia.edu/124129494/Digital_de_FUERZA_POTENCIA_y_ACONDICIONAMIENTO_F%C3%8DSICO_VERSI%C3%93N_DIGITAL_EN_ESPA%C3%91OL
+  - Catálogo de biblioteca (UMET): "Fuerza, potencia y acondicionamiento
+    físico", Buenos Aires: Horacio E. Anselmi, 2000, 6ª ed., 179 p., ISBN
+    9504375049:
+    https://catalogo.umet.edu.ar/cgi-bin/koha/opac-detail.pl?biblionumber=2397
+  - El proyecto ARQUERO PRO original declaraba como referencia principal
+    "Digital_de_FUERZA_POTENCIA_y_ACONDICIONAMIENTO.pdf" (páginas 95-101
+    sobre periodización), archivo que no se encontró en el repositorio.
+
+==================================================================
+CÓMO AÑADIR EL TEXTO COMPLETO DEL MANUAL
+==================================================================
+
+Este archivo contiene SOLO la referencia (el libro es obra protegida por
+derechos de autor; no se redistribuye aquí).
+
+Para que el entrenador IA pueda citar el texto real con página:
+
+  1. Consigue tu copia legal del manual.
+  2. Exporta o extrae el texto a un archivo .txt (o .md).
+  3. Nómbralo así:  anselmi-manual.txt
+     (las dos primeras líneas deben ser "Título:" y "Autor:")
+  4. Colócalo en esta carpeta:  conocimientos/anselmi-manual.txt
+  5. Reinicia la aplicación (recompila con npm run build o npm run dev).
+
+El archivo quedará indexado automáticamente: aparecerá en la Biblioteca,
+se podrá buscar, y el entrenador IA lo incluirá en cada consulta a Gemini
+indicando el documento de donde proviene el fragmento.
+
+Alternativa sin recompilar: Biblioteca → "Importar documento" (se guarda
+solo en tu navegador, no se publica).
+
+==================================================================
+REGLAS DE USO DEL CONOCIMIENTO EN ARQUERO PRO
+==================================================================
+
+- Distinguir siempre la información documental de la interpretación del
+  entrenador.
+- No inventar citas ni números de página.
+- No atribuir afirmaciones a Horacio E. Anselmi sin evidencia en el
+  fragmento recuperado.
+- No usar índices ni bibliografías como fuente principal.
+- Reconocer que algunas afirmaciones históricas del manual pueden no
+  estar científicamente actualizadas.
