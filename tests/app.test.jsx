@@ -374,3 +374,74 @@ describe('ARQUERO PRO — interfaz', () => {
     expect(datos.biblioteca).toEqual([])
   })
 })
+
+describe('entrenador IA en la interfaz', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    __reiniciarCache()
+    window.location.hash = ''
+    vi.restoreAllMocks()
+  })
+
+  it('genera una propuesta con la IA, la repara y la deja pendiente de aprobación', async () => {
+    const user = userEvent.setup()
+    // La IA responde con una sola sesión (caso que antes rompía).
+    const propuestaPobre = {
+      tipo: 'rutina_gimnasio',
+      nombre: 'Rutina de pierna',
+      sesiones: [
+        {
+          fecha: '2026-12-15',
+          tipo: 'Gimnasio',
+          nombre: 'Pierna',
+          duracion: 60,
+          rpe: 7,
+          ejercicios: [
+            { nombre: 'Sentadilla', objetivo: 'Fuerza', series: 4, repeticiones: 8, pesoKg: null },
+          ],
+        },
+      ],
+      justificacion: 'Trabajo de fuerza de piernas.',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            candidates: [
+              {
+                content: { parts: [{ text: JSON.stringify(propuestaPobre) }] },
+                finishReason: 'STOP',
+              },
+            ],
+          }),
+      }),
+    )
+    // Clave desbloqueada en la sesión para que la app se considere conectada.
+    const { guardarClaveDirecta } = await import('../src/secrets.js')
+    await guardarClaveDirecta('clave-de-prueba', 'maestra-123', true)
+
+    renderApp()
+    await navegarA(user, 'Entrenador IA')
+    await user.click(screen.getByRole('button', { name: 'Generar propuesta' }))
+    await user.click(screen.getByRole('button', { name: /Generar con Gemini/i }))
+
+    await waitFor(
+      () => expect(screen.getByText(/Propuesta generada y verificada/i)).toBeTruthy(),
+      { timeout: 4000 },
+    )
+    expect(screen.getByRole('button', { name: /Guardar como propuesta pendiente/i })).toBeTruthy()
+
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await user.click(screen.getByRole('button', { name: /Guardar como propuesta pendiente/i }))
+    await waitFor(() =>
+      expect(screen.getByText(/PENDIENTE de aprobación/i)).toBeTruthy(),
+    )
+    const datos = JSON.parse(localStorage.getItem(CLAVE_V2))
+    expect(datos.propuestas).toHaveLength(1)
+    expect(datos.propuestas[0].estado).toBe('pendiente')
+    expect(datos.propuestas[0].datos.sesiones.length).toBeGreaterThanOrEqual(3)
+  })
+})

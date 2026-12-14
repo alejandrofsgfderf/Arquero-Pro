@@ -6,6 +6,7 @@ import {
   sumarDias,
   semanaDeFecha,
   validarPropuesta,
+  repararPropuesta,
   guardarPropuesta,
 } from '../src/planning.js'
 import { cargarDatos, __reiniciarCache } from '../src/store.js'
@@ -233,5 +234,168 @@ describe('generación con la IA: fechas y corrección', () => {
     })
     const texto = JSON.parse(fetchMock.mock.calls[0][1].body).contents[0].parts[0].text
     expect(texto).toMatch(/CORRECCIÓN OBLIGATORIA.*Faltan sesiones en la semana 3/)
+  })
+})
+
+describe('reparación automática (caso real del usuario)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    __reiniciarCache()
+    cargarDatos()
+  })
+
+  const rutina = sesiones => ({
+    tipo: 'rutina_gimnasio',
+    nombre: 'Rutina',
+    sesiones,
+  })
+
+  it('acepta una rutina con una sola sesión y la completa a 3 días distintos', () => {
+    const { propuesta, arreglos } = repararPropuesta(rutina([sesion('2027-03-01', 'Pierna')]))
+    const r = validarPropuesta(propuesta, { calendario: [], gimnasio: [], futbol: [] })
+    expect(r.ok).toBe(true)
+    expect(propuesta.sesiones.length).toBe(3)
+    expect(new Set(propuesta.sesiones.map(s => s.fecha)).size).toBe(3)
+    expect(arreglos.some(a => /3 sesiones/.test(a))).toBe(true)
+  })
+
+  it('recoloca una sesión de mesociclo que cae fuera del bloque', () => {
+    const p = mesocicloValido('2027-03-01')
+    p.sesiones.push(sesion('2027-04-20', 'Muy tarde'))
+    const { propuesta, arreglos } = repararPropuesta(p)
+    const r = validarPropuesta(propuesta, cargarDatos())
+    expect(r.ok).toBe(true)
+    expect(arreglos.some(a => /recolocada/.test(a))).toBe(true)
+    expect(propuesta.sesiones.every(s => s.fecha >= '2027-03-01' && s.fecha <= '2027-03-28')).toBe(true)
+  })
+
+  it('completa la semana vacía de un mesociclo sin inventar ejercicios nuevos', () => {
+    const p = mesocicloValido('2027-03-01')
+    p.sesiones = p.sesiones.filter(s => semanaDeFecha(p.inicio, s.fecha) !== 2)
+    const { propuesta, arreglos } = repararPropuesta(p)
+    const r = validarPropuesta(propuesta, cargarDatos())
+    expect(r.ok).toBe(true)
+    expect(arreglos.some(a => /Semana 2/.test(a))).toBe(true)
+    // Los ejercicios de la sesión añadida proceden de una plantilla existente
+    const nombresOriginales = new Set(
+      mesocicloValido('2027-03-01').sesiones.flatMap(s => s.ejercicios.map(e => e.nombre)),
+    )
+    const añadida = propuesta.sesiones.find(s => semanaDeFecha(p.inicio, s.fecha) === 2)
+    expect(añadida.ejercicios.every(e => nombresOriginales.has(e.nombre))).toBe(true)
+    expect(añadida.ejercicios.every(e => e.pesoKg === null)).toBe(true)
+  })
+
+  it('descarta duplicados y recorta semanas con exceso de sesiones', () => {
+    const p = mesocicloValido('2027-03-01')
+    p.sesiones.push({ ...p.sesiones[0] })
+    const { propuesta, arreglos } = repararPropuesta(p)
+    expect(arreglos.some(a => /duplicada/i.test(a))).toBe(true)
+    expect(validarPropuesta(propuesta, cargarDatos()).ok).toBe(true)
+  })
+
+  it('corrige dosis contradictorias sin cambiar el ejercicio', () => {
+    const p = mesocicloValido('2027-03-01')
+    p.sesiones[0].ejercicios[0] = {
+      nombre: 'Plancha frontal',
+      objetivo: 'Estabilidad',
+      series: 3,
+      repeticiones: 10,
+      segundos: 40,
+      pesoKg: null,
+    }
+    const { propuesta } = repararPropuesta(p)
+    const ej = propuesta.sesiones[0].ejercicios[0]
+    expect(ej.repeticiones).toBeNull() // isometría → se queda en segundos
+    expect(ej.segundos).toBe(40)
+    expect(validarPropuesta(propuesta, cargarDatos()).ok).toBe(true)
+  })
+
+  it('no toca una propuesta que ya es válida', () => {
+    const p = mesocicloValido('2027-03-01')
+    const antes = JSON.stringify(p.sesiones)
+    const { arreglos } = repararPropuesta(p)
+    expect(arreglos).toEqual([])
+    expect(JSON.stringify(p.sesiones)).toBe(antes)
+  })
+})
+
+describe('flujo real del usuario: rutina con 4 sesiones y objetivo largo', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('una respuesta pobre de la IA se repara y acaba siendo válida', async () => {
+    const datos = cargarDatos()
+    const objLargo =
+      'Mejorar fuerza, potencia, y velocidad como portero, lunes día de pierna, recuerdo hacer 3 días de zona media y core'
+    // La IA devuelve una sola sesión y sin descripción de semanas.
+    const pobre = {
+      tipo: 'rutina_gimnasio',
+      nombre: 'Rutina de pierna',
+      sesiones: [
+        {
+          fecha: '2026-12-15',
+          tipo: 'Gimnasio',
+          nombre: 'Pierna',
+          duracion: 60,
+          rpe: 7,
+          ejercicios: [
+            { nombre: 'Sentadilla', objetivo: 'Fuerza', series: 4, repeticiones: 8, pesoKg: null },
+          ],
+        },
+      ],
+      justificacion: 'x',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify(pobre) }] }, finishReason: 'STOP' }],
+          }),
+      }),
+    )
+
+    const generada = await generarPropuesta({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-3.8-flash',
+      datos,
+      objetivo: objLargo,
+      sesionesSemana: 4,
+      tipo: 'rutina_gimnasio',
+      inicioSugerido: '2026-12-14',
+    })
+    const { propuesta, arreglos } = repararPropuesta(generada)
+    const validacion = validarPropuesta(propuesta, datos)
+    expect(validacion.ok).toBe(true)
+    expect(propuesta.sesiones.length).toBeGreaterThanOrEqual(3)
+    expect(arreglos.length).toBeGreaterThan(0)
+  })
+
+  it('la solicitud a la IA no pide 16 sesiones cuando se elige rutina', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          candidates: [
+            { content: { parts: [{ text: '{"tipo":"rutina_gimnasio","nombre":"x","sesiones":[]}' }] }, finishReason: 'STOP' },
+          ],
+        }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await generarPropuesta({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-3.8-flash',
+      datos: cargarDatos(),
+      objetivo: 'x',
+      sesionesSemana: 4,
+      tipo: 'rutina_gimnasio',
+      inicioSugerido: '2026-12-14',
+    })
+    const texto = JSON.parse(fetchMock.mock.calls[0][1].body).contents[0].parts[0].text
+    expect(texto).not.toMatch(/sesiones en total\)/)
+    expect(texto).toMatch(/RUTINA DE GIMNASIO/)
+    expect(texto).toMatch(/entre 3 y 8 sesiones/i)
   })
 })

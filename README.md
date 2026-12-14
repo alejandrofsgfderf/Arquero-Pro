@@ -45,7 +45,7 @@ para exportar un archivo JSON y llevarlo a otro equipo. No hay nube en esta vers
 ```bash
 npm install
 npm run dev      # desarrollo
-npm test         # 97 pruebas (vitest + testing-library)
+npm test         # 106 pruebas (vitest + testing-library)
 npm run build    # compila a dist/
 npm run lint     # oxlint
 npm run preview  # sirve dist/ en http://localhost:4173
@@ -127,7 +127,7 @@ Guardar. Si hay URL válida se usa el proxy primero; si falla, se usa la clave
 directa como respaldo. Detalles: [`serverless/README.md`](serverless/README.md).
 
 **Estado:** el frontend está implementado y probado (cifrado local, validación,
-errores de red, estados de carga, generación y aprobación de propuestas; 97
+errores de red, estados de carga, generación y aprobación de propuestas; 106
 pruebas automatizadas). La conexión real con Gemini **no pudo probarse en este
 entorno** porque la red del entorno no alcanza a Google: verifícala en la app
 con el botón *Probar conexión*. Mientras no haya canal, el entrenador funciona
@@ -198,3 +198,13 @@ Ver [`INFORME_DE_PRUEBAS.md`](INFORME_DE_PRUEBAS.md).
 Los archivos `ARQUERO_PRO_TRASLADO.zip`, `Modelfile.*` y `ARQUERO_PRO_DATOS (2).json`
 se conservan como referencia de la versión anterior. La rama principal (`main`) no
 se modificó: todo el trabajo está en la rama de entrega.
+
+**Corrección (fallo detectado por Alejandro al usar la app):** al pedir una
+*rutina* con un objetivo largo, la app podía responder «la IA no terminó la
+propuesta». Causa real: la solicitud pedía 4 semanas × sesiones/semana también
+para rutinas, y la validación exigía 4 semanas aunque no se hubieran pedido.
+Ahora (1) la solicitud distingue rutina y mesociclo, (2) los defectos pequeños
+(fechas fuera del bloque, duplicados, dosis contradictorias, semana vacía) se
+**reparan automáticamente** antes de validar, (3) si Gemini se queda sin
+espacio se reintenta con menos salida y textos breves, y (4) si aun así queda un
+detalle, **la propuesta se muestra para revisarla** en lugar de perderla.
