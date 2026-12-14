@@ -14,6 +14,7 @@ import {
 import {
   consultarGemini,
   elegirModeloDisponible,
+  generarPropuesta,
   listarModelosDirectos,
   MODELO_POR_DEFECTO,
 } from '../src/gemini.js'
@@ -285,5 +286,96 @@ describe('modelos vigentes (caso real: Google retira un modelo)', () => {
         messages: [{ role: 'user', content: 'hola' }],
       }),
     ).rejects.toThrow(/no devuelve modelos|not found/i)
+  })
+})
+
+describe('propuestas largas (JSON que antes se cortaba)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const PROPUESTA = {
+    tipo: 'rutina_gimnasio',
+    nombre: 'Pretemporada arquero',
+    inicio: '2026-12-14',
+    etapa: 'Base',
+    objetivoGeneral: 'Fuerza y potencia',
+    sesiones: [
+      {
+        fecha: '2026-12-15',
+        tipo: 'Gimnasio',
+        nombre: 'Fuerza general',
+        duracion: 60,
+        rpe: 7,
+        ejercicios: [
+          { nombre: 'Sentadilla', objetivo: 'Fuerza', series: 3, repeticiones: 8, pesoKg: null },
+        ],
+      },
+    ],
+    justificacion: 'x',
+    distribucionCargas: 'x',
+    progresion: 'x',
+    descarga: 'x',
+  }
+
+  const respuestaCon = (texto, finishReason) => ({
+    ok: true,
+    status: 200,
+    text: async () =>
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: texto }] }, finishReason }],
+      }),
+  })
+
+  it('pide JSON estricto y un límite amplio de tokens', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(respuestaCon(JSON.stringify(PROPUESTA), 'STOP'))
+    vi.stubGlobal('fetch', fetchMock)
+    await generarPropuesta({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-3.8-flash',
+      datos: { perfil: {}, calendario: [], gimnasio: [], futbol: [], plan: null },
+      objetivo: 'x',
+      sesionesSemana: 3,
+      tipo: 'rutina_gimnasio',
+    })
+    const cuerpo = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(cuerpo.generationConfig.responseMimeType).toBe('application/json')
+    expect(cuerpo.generationConfig.maxOutputTokens).toBe(8192)
+  })
+
+  it('si la respuesta se corta (MAX_TOKENS), reintenta una vez y devuelve la propuesta', async () => {
+    const cortada = respuestaCon('{"tipo":"rutina_gimnasio","nombre":"Pre', 'MAX_TOKENS')
+    const completa = respuestaCon(JSON.stringify(PROPUESTA), 'STOP')
+    const fetchMock = vi.fn().mockResolvedValueOnce(cortada).mockResolvedValueOnce(completa)
+    vi.stubGlobal('fetch', fetchMock)
+    const r = await generarPropuesta({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-3.8-flash',
+      datos: { perfil: {}, calendario: [], gimnasio: [], futbol: [], plan: null },
+      objetivo: 'x',
+      sesionesSemana: 3,
+      tipo: 'rutina_gimnasio',
+    })
+    expect(r.nombre).toBe('Pretemporada arquero')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    // El segundo intento pide explícitamente una propuesta más corta.
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).contents[0].parts[0].text).toMatch(
+      /JSON COMPLETO y válido/,
+    )
+  })
+
+  it('si vuelve a cortarse, avisa con un mensaje claro y no inventa nada', async () => {
+    const cortada = () => respuestaCon('{"tipo":"rutina', 'MAX_TOKENS')
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(cortada())))
+    await expect(
+      generarPropuesta({
+        claveDirecta: 'clave-x',
+        modelo: 'gemini-3.8-flash',
+        datos: { perfil: {}, calendario: [], gimnasio: [], futbol: [], plan: null },
+        objetivo: 'x',
+        sesionesSemana: 3,
+        tipo: 'rutina_gimnasio',
+      }),
+    ).rejects.toThrow(/no terminó la propuesta/)
   })
 })

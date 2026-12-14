@@ -45,7 +45,7 @@ para exportar un archivo JSON y llevarlo a otro equipo. No hay nube en esta vers
 ```bash
 npm install
 npm run dev      # desarrollo
-npm test         # 77 pruebas (vitest + testing-library)
+npm test         # 80 pruebas (vitest + testing-library)
 npm run build    # compila a dist/
 npm run lint     # oxlint
 npm run preview  # sirve dist/ en http://localhost:4173
@@ -127,7 +127,7 @@ Guardar. Si hay URL válida se usa el proxy primero; si falla, se usa la clave
 directa como respaldo. Detalles: [`serverless/README.md`](serverless/README.md).
 
 **Estado:** el frontend está implementado y probado (cifrado local, validación,
-errores de red, estados de carga, generación y aprobación de propuestas; 77
+errores de red, estados de carga, generación y aprobación de propuestas; 80
 pruebas automatizadas). La conexión real con Gemini **no pudo probarse en este
 entorno** porque la red del entorno no alcanza a Google: verifícala en la app
 con el botón *Probar conexión*. Mientras no haya canal, el entrenador funciona
