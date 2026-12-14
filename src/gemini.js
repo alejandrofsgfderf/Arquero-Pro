@@ -14,7 +14,7 @@
 // Si no hay ningún canal, no se inventa ninguna respuesta.
 // ============================================================
 
-import { contextoDocumental } from './knowledge.js'
+import { contextoDocumental, claveCita, paginasRecuperadas } from './knowledge.js'
 import { hoy } from './store.js'
 import {
   acwr,
@@ -43,7 +43,7 @@ const URL_DIRECTA = 'https://generativelanguage.googleapis.com/v1beta'
 // del modelo (entrada + salida deben caber en la ventana de contexto).
 const MAX_TOKENS_RESPUESTA = 6144
 const MAX_TOKENS_RESPUESTA_CORTA = 4096
-const MAX_CARACTERES_DOCUMENTOS = 6000
+const MAX_CARACTERES_DOCUMENTOS = 9000
 
 /** ¿El error de Google dice que el modelo ya no existe / no está disponible? */
 const esModeloRetirado = (mensaje) =>
@@ -689,9 +689,9 @@ export function promptSistema(datos, documentosActivos = 0) {
     '9. En dosificaciones distingue repeticiones (series × reps) de trabajos por segundos (isometrías, plancas, sprints).',
     '10. Justifica la distribución de cargas de la semana y explica la progresión y la descarga.',
     '11. Responde en español claro y preciso.',
-    '12. No atribuyas afirmaciones a Horacio Anselmi ni a ningún autor sin evidencia documental en el contexto.',
+    '12. Fundamenta las decisiones de entrenamiento en los textos de Horacio E. Anselmi que aparezcan en el contexto (Manual de Fuerza, Potencia y Acondicionamiento Físico; Actualizaciones sobre entrenamiento de la potencia; Cantidad de Calidad). Cita SIEMPRE con libro y página en la forma [(Libro, pág. N)], usando solo páginas que aparezcan en los fragmentos recuperados.',
     documentosActivos
-      ? '13. Puedes citar fragmentos documentales incluidos en el contexto; identifica el documento.'
+      ? '13. Puedes citar los fragmentos documentales incluidos en el contexto; si un dato o página no está en ellos, NO se lo atribuyas a Anselmi ni a otro autor: exprésalo como criterio propio o como dato faltante. Nunca inventes citas, páginas, pesos ni porcentajes.'
       : '13. No cites autores: no hay documentos verificables en el contexto.',
     '',
     'REGLAS DE SEGURIDAD FÍSICA (obligatorias):',
@@ -723,8 +723,10 @@ export function promptSistema(datos, documentosActivos = 0) {
     ' "justificacion": "por qué esta distribución de cargas",',
     ' "distribucionCargas": "semana a semana",',
     ' "progresion": "cómo progresa el bloque",',
-    ' "descarga": "cómo se descarga"',
+    ' "descarga": "cómo se descarga",',
+    ' "fuentes": ["(Libro, pág. N) — qué principio de ese pasaje aplicaste"]',
     '}',
+    '"fuentes": 2 a 6 citas como máximo, cada una con libro y página REALES tomadas de los fragmentos recuperados; si no hay fragmentos, deja la lista vacía [].',
     'pesoKg SIEMPRE null salvo que el usuario tenga ese peso registrado. Sesiones de 1 a 28. Fechas en el rango del mesociclo indicado.',
   ].join('\n')
 }
@@ -784,6 +786,7 @@ export async function generarPropuesta({
   // para la respuesta y provocaba "la respuesta se cortó por longitud".
   const documentosBrutos = contextoDocumental(
     objetivo || 'planificación fuerza potencia arquero',
+    MAX_CARACTERES_DOCUMENTOS,
   )
   const documentos =
     documentosBrutos.length > MAX_CARACTERES_DOCUMENTOS
@@ -818,6 +821,7 @@ export async function generarPropuesta({
     '• Máximo 6 sesiones por semana y máximo 5 ejercicios por sesión.',
     '• Cada ejercicio con repeticiones O segundos (nunca ambos), series de 1 a 15.',
     '• Sin pesos inventados: pesoKg siempre null.',
+    'CÓMO USAR LOS LIBROS: apóyate en los FRAGMENTOS RECUPERADOS de arriba y cita libro y página entre corchetes, p. ej. (Manual, pág. 9) o (Actualizaciones, pág. 15). Aplica sus principios: potencia con acciones rápidas y tiempos cortos; cargas ligeras (25–30 %) a máxima velocidad para iniciar potencia; pliometría con progresión y control de simetría; zona media como nexo entre tren inferior y superior; trabajo unipodal y de pelvis para el tren inferior unilateral; transferencia del empuje con lanzamientos o lagartijas con aplauso; compensación del hombro y manguito rotador; alternar carga y descarga. Si un principio no aparece en los fragmentos, no le pongas página.',
     'Recuerda: justifica las cargas, aplica progresión y descarga, y comprueba tolerancia de hombro antes de cargas exigentes.',
     correccion ? `\nCORRECCIÓN OBLIGATORIA DEL INTENTO ANTERIOR: ${correccion}` : '',
   ].join('\n')
@@ -857,12 +861,70 @@ export async function generarPropuesta({
       presupuesto = MAX_TOKENS_RESPUESTA_CORTA
     }
   }
+  let propuesta
   try {
-    return extraerJSON(respuesta)
+    propuesta = extraerJSON(respuesta)
   } catch (error) {
     if (!/incompleto/i.test(error.message)) throw error
     throw avisoTruncada()
   }
+  // Las citas devueltas por la IA se comprueban contra las páginas realmente
+  // recuperadas de los libros: las que no existan se descartan (no se inventan).
+  propuesta.fuentes = depurarFuentes(
+    propuesta.fuentes,
+    paginasRecuperadas(objetivo || 'planificación fuerza potencia arquero'),
+  )
+  return propuesta
+}
+
+const ALIAS_LIBRO = /manual|actualizacion|cantidad/i
+
+/**
+ * Deja solo las citas con libro y página que existen en los textos cargados.
+ * Acepta cadenas como «(Manual, pág. 9) — …» o {libro, pagina, uso}.
+ */
+export function depurarFuentes(fuentes, permitidas = []) {
+  if (!Array.isArray(fuentes)) return []
+  const validas = new Set(permitidas.map(f => claveCita(f.libro, f.pagina)))
+  const salida = []
+  const vistas = new Set()
+  for (const f of fuentes) {
+    let libro = ''
+    let pagina = null
+    let uso = ''
+    if (typeof f === 'string') {
+      const mLibro = f.match(ALIAS_LIBRO)
+      const mPag = f.match(/p[aá]g\.?\s*(\d{1,3})/i)
+      if (!mLibro || !mPag) continue
+      libro = mLibro[0]
+      pagina = Number(mPag[1])
+      uso = f.replace(/^[([]?\s*[^)\]]*[)\]]?\s*[—:-]?\s*/, '').trim()
+    } else if (f && typeof f === 'object') {
+      libro = String(f.libro || f.documento || f.fuente || '')
+      pagina = Number(f.pagina ?? f.page ?? NaN)
+      uso = String(f.uso || f.principio || '')
+    }
+    if (!libro || !Number.isInteger(pagina)) continue
+    const clave = claveCita(libro, pagina)
+    if (!ALIAS_LIBRO.test(libro) || vistas.has(clave)) continue
+    // Si se conocen las páginas recuperadas, la cita debe estar entre ellas.
+    if (validas.size && !validas.has(clave)) continue
+    vistas.add(clave)
+    const [claveLibro, pag] = clave.split(':')
+    const nombre =
+      claveLibro === 'manual'
+        ? 'Manual'
+        : claveLibro === 'actualizaciones'
+          ? 'Actualizaciones'
+          : 'Cantidad de Calidad'
+    salida.push({
+      libro: claveLibro,
+      libroTitulo: nombre,
+      pagina: Number(pag),
+      texto: `(${nombre}, pág. ${pag})${uso ? ` — ${uso}` : ''}`,
+    })
+  }
+  return salida.slice(0, 6)
 }
 
 /** Conversación libre con el entrenador. */

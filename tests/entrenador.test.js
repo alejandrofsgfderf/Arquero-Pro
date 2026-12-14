@@ -698,3 +698,144 @@ describe('propuestas: márgenes de tiempo y saturación', () => {
     expect(llamadas[0]).toContain('generativelanguage.googleapis.com')
   })
 })
+
+describe('los libros de Horacio Anselmi fundamentan la propuesta (IA y borrador local)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    __reiniciarCache()
+    cargarDatos()
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('el borrador local cita los libros con libro y página verificable', () => {
+    const b = borradorLocal(cargarDatos(), {
+      inicio: '2027-03-01',
+      sesionesGimnasio: 4,
+      tipo: 'mesociclo',
+      objetivo: 'potencia explosiva, pliometría, core/hombro, tren inferior unilateral, empuje explosivo',
+    })
+    expect(Array.isArray(b.fuentes)).toBe(true)
+    expect(b.fuentes.length).toBeGreaterThanOrEqual(5)
+    const textos = b.fuentes.map(f => f.texto).join(' ')
+    // Libros y páginas reales comprobadas contra conocimientos/
+    expect(textos).toMatch(/Manual, pág\. 9/)
+    expect(textos).toMatch(/Actualizaciones, pág\. 15/)
+    expect(textos).toMatch(/Actualizaciones, pág\. 25/)
+    expect(textos).toMatch(/Cantidad de Calidad, pág\. 50/)
+    expect(textos).toMatch(/Manual, pág\. 173/)
+    expect(b.fuentes.every(f => f.pagina > 0 && f.libroTitulo)).toBe(true)
+    // Ninguna cita con página inventada
+    expect(textos).not.toMatch(/pág\. (0|9\d\d|1\d\d\d)\b/)
+    expect(b.justificacion).toMatch(/Anselmi/)
+    expect(validarPropuesta(b, cargarDatos()).ok).toBe(true)
+  })
+
+  it('el borrador aplica los principios: unipodal, pliometría, lanzamiento, core y hombro', () => {
+    const b = borradorLocal(cargarDatos(), { inicio: '2027-03-01', sesionesGimnasio: 4, tipo: 'mesociclo' })
+    const nombres = b.sesiones.flatMap(s => s.ejercicios.map(e => e.nombre)).join(' | ')
+    expect(nombres).toMatch(/una pierna|unipodal/i)
+    expect(nombres).toMatch(/pliometr/i)
+    expect(nombres).toMatch(/lanzamiento de balón medicinal/i)
+    expect(nombres).toMatch(/plancha|pallof|dead bug/i)
+    expect(nombres).toMatch(/rotación externa|remo con banda/i)
+    expect(b.sesiones.every(s => s.ejercicios.every(e => e.pesoKg === null))).toBe(true)
+  })
+
+  it('el prompt exige fundamentar en Anselmi con libro y página y nunca inventar páginas', () => {
+    const texto = promptSistema({ perfil: {} }, 3)
+    expect(texto).toMatch(/libro y página/i)
+    expect(texto).toMatch(/Horacio E\. Anselmi/)
+    expect(texto).toMatch(/Nunca inventes citas, páginas/i)
+    expect(texto).toMatch(/Cantidad de Calidad/)
+    expect(texto).toMatch(/"fuentes"/)
+  })
+
+  it('generarPropuesta envía fragmentos de los libros con página y descarta citas inventadas', async () => {
+    const propuesta = {
+      tipo: 'rutina_gimnasio',
+      nombre: 'Rutina potencia',
+      inicio: '2027-03-01',
+      etapa: 'Pretemporada',
+      objetivoGeneral: 'potencia',
+      sesiones: [
+        {
+          fecha: '2027-03-01',
+          tipo: 'Gimnasio',
+          nombre: 'Potencia',
+          duracion: 60,
+          rpe: 7,
+          ejercicios: [
+            { nombre: 'Salto al cajón', objetivo: 'Saltabilidad', series: 4, repeticiones: 5, descanso: 120, pesoKg: null },
+          ],
+        },
+        {
+          fecha: '2027-03-03',
+          tipo: 'Gimnasio',
+          nombre: 'Empuje',
+          duracion: 60,
+          rpe: 7,
+          ejercicios: [
+            { nombre: 'Lanzamiento de balón medicinal', objetivo: 'Potencia', series: 3, repeticiones: 6, descanso: 90, pesoKg: null },
+            { nombre: 'Rotación externa con banda', objetivo: 'Estabilidad', series: 3, repeticiones: 15, descanso: 45, pesoKg: null },
+          ],
+        },
+        {
+          fecha: '2027-03-05',
+          tipo: 'Gimnasio',
+          nombre: 'Tronco',
+          duracion: 50,
+          rpe: 6,
+          ejercicios: [
+            { nombre: 'Plancha frontal', objetivo: 'Estabilidad', series: 3, segundos: 40, descanso: 60, pesoKg: null },
+          ],
+        },
+      ],
+      justificacion: 'Distribución justificada',
+      distribucionCargas: 'Progresiva',
+      progresion: 'Progresión controlada',
+      descarga: 'Semana 4',
+      fuentes: [
+        '(Manual, pág. 9) — potencia en tiempos cortos',
+        '(Actualizaciones, pág. 15) — cargas 25-30 % a máxima velocidad',
+        '(Manual, pág. 9999) — cita inventada que debe descartarse',
+        '(Libro inexistente, pág. 3) — también debe descartarse',
+        'texto sin página',
+      ],
+    }
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          candidates: [
+            { content: { parts: [{ text: JSON.stringify(propuesta) }] }, finishReason: 'STOP' },
+          ],
+        }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const r = await generarPropuesta({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-3.8-flash',
+      datos: cargarDatos(),
+      objetivo: 'potencia explosiva, pliometría, empuje explosivo, hombro',
+      sesionesSemana: 3,
+      tipo: 'rutina_gimnasio',
+      inicioSugerido: '2027-03-01',
+    })
+    const enviado = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const texto = enviado.contents[0].parts[0].text
+    // El contexto enviado trae fragmentos de Anselmi con página
+    expect(texto).toMatch(/FRAGMENTOS RECUPERADOS/)
+    expect(texto).toMatch(/Horacio E\. Anselmi, pág\. \d+/)
+    expect(texto).toMatch(/CÓMO USAR LOS LIBROS/)
+    expect(texto).toMatch(/25–30 %/)
+    expect(texto).toMatch(/PASAJES CLAVE VERIFICADOS DE ANSELMI/)
+    // Y las citas devueltas se depuran contra las páginas reales
+    expect(Array.isArray(r.fuentes)).toBe(true)
+    const claves = r.fuentes.map(f => `${f.libro}:${f.pagina}`)
+    expect(claves).toContain('manual:9')
+    expect(claves).toContain('actualizaciones:15')
+    expect(claves).not.toContain('manual:9999')
+    expect(r.fuentes.every(f => /pág\. \d+/.test(f.texto))).toBe(true)
+  })
+})

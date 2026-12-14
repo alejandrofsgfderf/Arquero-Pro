@@ -770,6 +770,21 @@ export default function Coach() {
                     <strong>Descarga:</strong> {previa.descarga}
                   </p>
                 )}
+                {Array.isArray(previa.fuentes) && previa.fuentes.length > 0 && (
+                  <div className="aviso info" style={{ marginTop: 10 }}>
+                    <span aria-hidden="true">ℹ</span>
+                    <div>
+                      <strong>Fuentes (libros de Horacio E. Anselmi, libro y página):</strong>
+                      <ul style={{ paddingLeft: 18, margin: '6px 0 0' }}>
+                        {previa.fuentes.map((f, i) => (
+                          <li key={i} className="tam-85">
+                            {typeof f === 'string' ? f : f.texto || `(${f.libroTitulo || f.libro}, pág. ${f.pagina})`}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
                 <div className="lista mt-18" style={{ maxHeight: 300, overflowY: 'auto' }}>
                   {(previa.sesiones || []).slice(0, 8).map((s, i) => (
                     <div key={i} className="fila" style={{ display: 'block' }}>

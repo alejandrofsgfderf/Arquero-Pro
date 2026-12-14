@@ -240,6 +240,23 @@ function DetallePropuesta({
         </div>
       )}
 
+      {Array.isArray(pActual.fuentes) && pActual.fuentes.length > 0 && (
+        <div className="tarjeta mb-18" style={{ background: 'var(--panel-3)' }}>
+          <strong>Fuentes consultadas (libro y página):</strong>
+          <ul className="texto-2" style={{ paddingLeft: 20, marginTop: 8 }}>
+            {pActual.fuentes.map((f, i) => (
+              <li key={i} style={{ marginBottom: 4 }}>
+                {typeof f === 'string' ? f : f.texto || `(${f.libroTitulo || f.libro}, pág. ${f.pagina})`}
+              </li>
+            ))}
+          </ul>
+          <p className="texto-3 sin-margen">
+            Citas tomadas de los libros de Horacio E. Anselmi cargados en conocimientos/. Si una cita
+            no existe en el texto, la app la descarta automáticamente.
+          </p>
+        </div>
+      )}
+
       <ResumenSemanal propuesta={pActual} />
 
       {pActual.avisos?.length > 0 && (

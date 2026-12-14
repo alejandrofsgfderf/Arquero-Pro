@@ -6,6 +6,7 @@
 // ============================================================
 
 import { pesosRegistrados } from './stats.js'
+import { citasAnselmi } from './knowledge.js'
 import { uid, hoy, actualizar } from './store.js'
 
 export const TIPOS_PROPUESTA = ['rutina_gimnasio', 'mesociclo']
@@ -422,6 +423,7 @@ export function guardarPropuesta(propuesta, datos, { fuente = 'ia' } = {}) {
     distribucionCargas: propuesta.distribucionCargas || '',
     progresion: propuesta.progresion || '',
     descarga: propuesta.descarga || '',
+    fuentes: Array.isArray(propuesta.fuentes) ? propuesta.fuentes : [],
     avisos: resultado.avisos,
   }
 
@@ -526,45 +528,64 @@ export function borradorLocal(datos, opciones = {}) {
     { objetivo: 'Descarga y recuperación', factor: 0.6, descarga: true },
   ]
 
+  // Sesiones construidas con los principios de Horacio E. Anselmi cargados en
+  // conocimientos/ (potencia con acciones rápidas, pliometría progresiva, zona
+  // media como nexo, trabajo unipodal, transferencia del empuje y protección
+  // del hombro y la cadera). Las citas se muestran al final de la propuesta.
   const plantillas = [
     {
-      foco: 'Fuerza general y tronco',
+      foco: 'Fuerza general, unipodal y zona media',
+      citas: ['unipodal-pelvis', 'zona-media-eje'],
       ejercicios: [
         { nombre: 'Sentadilla con carga corporal o liviana', objetivo: 'Fuerza', series: 3, repeticiones: 10, descanso: 90 },
-        { nombre: 'Peso muerto rumano con mancuernas', objetivo: 'Fuerza', series: 3, repeticiones: 10, descanso: 90 },
-        { nombre: 'Press de banca con mancuernas', objetivo: 'Fuerza', series: 3, repeticiones: 10, descanso: 90 },
+        { nombre: 'Peso muerto rumano a una pierna con apoyo', objetivo: 'Fuerza', series: 3, repeticiones: 8, descanso: 90 },
         { nombre: 'Plancha frontal', objetivo: 'Estabilidad', series: 3, segundos: 40, descanso: 60 },
+        { nombre: 'Pallof press con banda', objetivo: 'Estabilidad', series: 3, repeticiones: 12, descanso: 60 },
       ],
     },
     {
-      foco: 'Potencia y saltabilidad',
+      foco: 'Potencia explosiva y saltabilidad (pliometría inicial)',
+      citas: ['potencia-25-30', 'potencia-tiempos-cortos', 'pliometria-reactiva'],
       ejercicios: [
-        { nombre: 'Sentadilla con carga corporal', objetivo: 'Potencia', series: 4, repeticiones: 6, descanso: 120 },
         { nombre: 'Salto al cajón (baja altura)', objetivo: 'Saltabilidad', series: 4, repeticiones: 5, descanso: 120 },
+        { nombre: 'Sentadilla con carga liviana a máxima velocidad', objetivo: 'Potencia', series: 4, repeticiones: 5, descanso: 120 },
+        { nombre: 'Pliometría de baja intensidad: saltos laterales con pausa', objetivo: 'Saltabilidad', series: 3, repeticiones: 6, descanso: 90 },
+        { nombre: 'Puente de glúteos', objetivo: 'Fuerza', series: 3, repeticiones: 15, descanso: 60 },
+      ],
+    },
+    {
+      foco: 'Empuje explosivo y estabilidad escapular',
+      citas: ['empuje-pliometrico', 'empuje-lanzamientos', 'hombro-manguito'],
+      ejercicios: [
+        { nombre: 'Press de banca con mancuernas', objetivo: 'Fuerza', series: 3, repeticiones: 8, descanso: 90 },
+        { nombre: 'Lanzamiento de balón medicinal hacia adelante (si tolera hombro)', objetivo: 'Potencia', series: 3, repeticiones: 6, descanso: 90 },
+        { nombre: 'Remo con banda', objetivo: 'Estabilidad', series: 3, repeticiones: 12, descanso: 60 },
+        { nombre: 'Rotación externa con banda', objetivo: 'Estabilidad', series: 3, repeticiones: 15, descanso: 45 },
+      ],
+    },
+    {
+      foco: 'Velocidad, cambio de dirección y blindaje de cadera',
+      citas: ['cadera-gluteo', 'pliometria-simetria'],
+      ejercicios: [
+        { nombre: 'Escalera de agilidad (técnica)', objetivo: 'Velocidad', series: 4, repeticiones: 6, descanso: 60 },
+        { nombre: 'Zancada caminando con mancuernas', objetivo: 'Fuerza', series: 3, repeticiones: 10, descanso: 90 },
         { nombre: 'Balanceo de cadera con bandas', objetivo: 'Potencia', series: 3, repeticiones: 12, descanso: 60 },
         { nombre: 'Farmer carry', objetivo: 'Estabilidad', series: 3, segundos: 40, descanso: 90 },
       ],
     },
     {
-      foco: 'Velocidad, estabilidad y prevención',
-      ejercicios: [
-        { nombre: 'Escalera de agilidad (técnica)', objetivo: 'Velocidad', series: 4, repeticiones: 6, descanso: 60 },
-        { nombre: 'Zancada caminando con mancuernas', objetivo: 'Fuerza', series: 3, repeticiones: 10, descanso: 90 },
-        { nombre: 'Elevación de escápulas', objetivo: 'Estabilidad', series: 3, repeticiones: 12, descanso: 60 },
-        { nombre: 'Puente de glúteos', objetivo: 'Fuerza', series: 3, repeticiones: 15, descanso: 60 },
-      ],
-    },
-    {
       foco: 'Tronco y core (sin impacto)',
+      citas: ['zona-media-eje'],
       ejercicios: [
         { nombre: 'Plancha lateral', objetivo: 'Estabilidad', series: 3, segundos: 30, descanso: 45 },
         { nombre: 'Dead bug', objetivo: 'Estabilidad', series: 3, repeticiones: 10, descanso: 45 },
-        { nombre: 'Pallof press con banda', objetivo: 'Estabilidad', series: 3, repeticiones: 12, descanso: 60 },
+        { nombre: 'Elevación de tronco controlada', objetivo: 'Estabilidad', series: 3, repeticiones: 12, descanso: 45 },
         { nombre: 'Hipopresivos', objetivo: 'Estabilidad', series: 3, segundos: 20, descanso: 45 },
       ],
     },
     {
       foco: 'Estabilidad escapular y hombro (tolerancia)',
+      citas: ['hombro-manguito'],
       ejercicios: [
         { nombre: 'Remo con banda', objetivo: 'Estabilidad', series: 3, repeticiones: 12, descanso: 60 },
         { nombre: 'Rotación externa con banda', objetivo: 'Estabilidad', series: 3, repeticiones: 15, descanso: 45 },
@@ -592,12 +613,40 @@ export function borradorLocal(datos, opciones = {}) {
         rpe: semana.descarga ? 4 : i === 0 ? 6 : 7,
         ejercicios: plantilla.ejercicios.map(ej => ({
           ...ej,
-          series: Math.max(2, Math.round(ej.series * (semana.descarga ? 0.75 : 1))),
+          // La pliometría progresa reduciendo altura/impacto en la descarga y
+          // nunca se sube el volumen de golpeo (Actualizaciones, págs. 86–87).
+          series: Math.max(
+            2,
+            Math.round(
+              ej.series *
+                (semana.descarga ? 0.75 : ej.objetivo === 'Saltabilidad' ? 0.8 + i * 0.06 : 1),
+            ),
+          ),
           pesoKg: null, // NUNCA se inventa un peso
         })),
       })
     }
   })
+
+  // Citas de los libros consultados: se guardan y se muestran en la propuesta.
+  const idsCitas = []
+  estructuraSemanas.forEach((semana, i) => {
+    for (let s = 0; s < sesionesPorSemana; s++) {
+      const plantilla = plantillas[(i + s) % plantillas.length]
+      for (const id of plantilla.citas || []) {
+        if (!idsCitas.includes(id)) idsCitas.push(id)
+      }
+    }
+  })
+  const citas = citasAnselmi([...idsCitas, 'carga-descarga']).slice(0, 8)
+  const fuentes = citas.map(c => ({
+    libro: c.libro,
+    libroTitulo: c.libroTitulo,
+    pagina: c.pagina,
+    texto: `(${c.libroTitulo}, pág. ${c.pagina}) — ${c.uso}`,
+  }))
+  const lineasFuentes = fuentes.map(f => f.texto).join(' ')
+  const nombresLibros = [...new Set(citas.map(c => c.libroTitulo))]
 
   const esMesociclo = opciones.tipo !== 'rutina_gimnasio'
   return {
@@ -618,12 +667,20 @@ export function borradorLocal(datos, opciones = {}) {
     })),
     sesiones,
     justificacion:
-      'Borrador generado con reglas locales de periodización (sin IA): adaptación → desarrollo → consolidación → descarga. No incluye pesos porque solo tú defines las cargas.',
+      'Borrador generado con reglas locales de periodización (sin IA): adaptación → desarrollo → consolidación → descarga. ' +
+      'No incluye pesos porque solo tú defines las cargas.' +
+      (nombresLibros.length
+        ? ` Se apoya en los libros de Horacio E. Anselmi cargados en conocimientos/ (${nombresLibros.join('; ')}): potencia con acciones rápidas, pliometría progresiva, zona media como nexo, trabajo unipodal y protección de hombro y cadera.`
+        : ' Los libros de Anselmi no están cargados en conocimientos/: se aplican solo los criterios del proyecto, sin citarlos.'),
     distribucionCargas:
-      'Semana 1 técnica, semana 2 progresiva, semana 3 máxima del bloque, semana 4 de descarga.',
+      'Semana 1 técnica y control, semana 2 progresiva, semana 3 máxima del bloque, semana 4 de descarga. ' +
+      'La pliometría empieza con saltos bajos y se progresa por semanas controlando la simetría de las piernas.',
     progresion:
-      'El aumento de volumen es gradual y solo se sostiene si la recuperación y el RPE lo permiten.',
-    descarga: 'Semana 4 con menos series y RPE objetivo menor.',
+      'El aumento de volumen es gradual y solo se sostiene si la recuperación y el RPE lo permiten. ' +
+      'Antes de subir la altura del salto o la velocidad del empuje, comprueba que toleras el hombro sin dolor.',
+    descarga: 'Semana 4 con menos series, menos impacto y RPE objetivo menor.',
+    fuentes,
+    ...(lineasFuentes ? { fuentesTexto: lineasFuentes } : {}),
     fuente: 'local',
   }
 }
