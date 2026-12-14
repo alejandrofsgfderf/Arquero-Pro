@@ -45,7 +45,7 @@ para exportar un archivo JSON y llevarlo a otro equipo. No hay nube en esta vers
 ```bash
 npm install
 npm run dev      # desarrollo
-npm test         # 119 pruebas (vitest + testing-library)
+npm test         # 126 pruebas (vitest + testing-library)
 npm run build    # compila a dist/
 npm run lint     # oxlint
 npm run preview  # sirve dist/ en http://localhost:4173
@@ -127,7 +127,7 @@ Guardar. Si hay URL válida se usa el proxy primero; si falla, se usa la clave
 directa como respaldo. Detalles: [`serverless/README.md`](serverless/README.md).
 
 **Estado:** el frontend está implementado y probado (cifrado local, validación,
-errores de red, estados de carga, generación y aprobación de propuestas; 119
+errores de red, estados de carga, generación y aprobación de propuestas; 126
 pruebas automatizadas). La conexión real con Gemini **no pudo probarse en este
 entorno** porque la red del entorno no alcanza a Google: verifícala en la app
 con el botón *Probar conexión*. Mientras no haya canal, el entrenador funciona
@@ -169,23 +169,39 @@ sobrescriben rutinas aprobadas o registros históricos.
 
 ---
 
-## 5. Biblioteca de Anselmi — transparencia
+## 5. Biblioteca de Anselmi — los tres libros en uso
 
-Verifiqué `origin/main`, todas las ramas, releases, las 87 entradas del ZIP y todo
-el workspace: el manual **no estaba en el repositorio**
-(`agente/conocimientos/`, `agente/textos/`,
-`Digital_de_FUERZA_POTENCIA_y_ACONDICIONA.pdf` — inexistentes). Por eso:
+La carpeta `conocimientos/` contiene el texto de los tres libros de Horacio E.
+Anselmi (aportados al repositorio) y la aplicación los usa en **ambas** formas
+de generar la rutina:
 
-- se incluyó la **referencia bibliográfica verificable** en
-  `conocimientos/anselmi-referencia-bibliografica.txt` (ISBN 950-43-7504-9,
-  Grupo Sobre Entrenamiento, con fuentes consultadas);
-- **no se incluyen citas textuales inventadas**;
-- la carpeta `conocimientos/` se carga **automáticamente**: coloca tu copia
-  legal como `conocimientos/anselmi-manual.txt` (con `Título:` y `Autor:` en las
-  dos primeras líneas) y recompila — aparecerá en la Biblioteca, será consultable
-  y el entrenador IA lo citará en cada consulta a Gemini;
-- alternativa sin recompilar: *Biblioteca → Importar documento* (solo en tu
-  navegador; revisa los derechos de autor antes de subirlo a un repo público).
+| Libro | Texto en `conocimientos/` | Páginas |
+| --- | --- | --- |
+| Manual de Fuerza, Potencia y Acondicionamiento Físico | `anselmi-manual-fuerza-potencia.txt` | 201 |
+| Actualizaciones sobre entrenamiento de la potencia | `anselmi-actualizaciones-potencia.txt` | 234 |
+| Cantidad de Calidad (el arte de la preparación física, 2011) | `anselmi-cantidad-de-calidad.txt` (OCR) | 179 |
+
+- **Cómo funciona la cita:** cada texto lleva marcadores `[página N]`; la app
+  localiza el fragmento en el libro real y cita `(Libro, pág. N)`. Nunca se
+  escribe una página sin encontrarla en el texto.
+- **Entrenador IA (Gemini):** el prompt exige fundamentar en los libros y
+  citar libro y página; el contexto incluye fragmentos recuperados por
+  relevancia y una lista de **pasajes clave verificados** (potencia en tiempos
+  cortos, 25–30 % a máxima velocidad, pliometría, zona media, unipodal,
+  empuje, hombro/manguito, cadera/glúteo, carga-descarga, peso medio). Las
+  citas que devuelve la IA se **depuran** contra las páginas realmente
+  recuperadas: las inventadas se descartan.
+- **Borrador local (sin IA):** las sesiones aplican esos principios
+  (unipodal, pliometría con progresión y descarga, empuje explosivo con
+  lanzamiento, zona media, hombro/cadera) y devuelve `fuentes` con libro y
+  página, visibles en la propuesta.
+- **Referencia bibliográfica:** `anselmi-referencia-bibliografica.txt` conserva
+  la ficha verificable (ISBN 950-43-7504-9).
+- **Avisos:** el texto de *Cantidad de Calidad* es **OCR** de un PDF escaneado
+  (sin tildes, errores menores): se usa para fundamentar y localizar pasajes,
+  no para citas literales. Los tres libros están bajo derechos de autor; los
+  PDF (42 MB) quedan en el repositorio como respaldo, pero la app solo
+  empaqueta los `.txt` (≈1,4 MB).
 
 ---
 

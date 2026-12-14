@@ -338,18 +338,22 @@ describe('ARQUERO PRO — interfaz', () => {
     const user = userEvent.setup()
     renderApp()
     await navegarA(user, 'Biblioteca')
-    expect(screen.getByText(/no estaba presente/i)).toBeTruthy()
+    // Libros de Anselmi cargados: se declara con transparencia
+    expect(screen.getByText(/Libros cargados:/i)).toBeTruthy()
+    expect(screen.getByText(/Nunca se inventan\s+citas/i) || screen.getByText(/Nunca se inventan/i)).toBeTruthy()
 
-    // El documento de referencia del repositorio debe estar listado
+    // Los libros del repositorio deben estar listados
     expect(screen.getByText(/Documentos del repositorio/)).toBeTruthy()
-    expect(screen.getAllByText(/Manual digital de FUERZA/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Manual de Fuerza, Potencia/i).length).toBeGreaterThan(0)
 
-    // Búsqueda recuperable real sobre los documentos cargados
+    // Búsqueda recuperable real sobre los libros cargados, con libro y página
     const consulta = screen.getByLabelText('Consulta')
-    await user.type(consulta, 'periodización')
+    await user.type(consulta, 'pliometría potencia')
     await user.click(screen.getByRole('button', { name: /Buscar fragmentos/ }))
     await waitFor(() => expect(document.querySelector('.fuente-doc')).toBeTruthy())
-    expect(screen.getAllByText(/Manual digital de FUERZA/i).length).toBeGreaterThan(1)
+    const fuente = document.querySelector('.fuente-doc').textContent
+    expect(fuente).toMatch(/Anselmi/)
+    expect(fuente).toMatch(/pág\. \d+/)
   })
 
   it('el calendario muestra la cuadrícula mensual y filtros', async () => {

@@ -9,6 +9,7 @@ import {
   importarDocumento,
   eliminarDocumento,
   buscarEnBiblioteca,
+  LIBROS_ANSELMI,
 } from '../knowledge.js'
 
 export default function Biblioteca() {
@@ -94,14 +95,15 @@ export default function Biblioteca() {
           ))}
         </div>
 
-        <Aviso tipo="aviso">
-          <strong>Transparencia:</strong> el texto completo del manual de Horacio E. Anselmi
-          (<em>Digital_de_FUERZA_POTENCIA_y_ACONDICIONA.pdf</em>) <strong>no estaba presente</strong> en
-          este repositorio (no existen <code>agente/conocimientos/</code> ni{' '}
-          <code>agente/textos/</code>; lo verifiqué en main, ramas, releases y dentro del ZIP). Se
-          incluyó la <strong>referencia bibliográfica verificable</strong> y el mecanismo para cargar
-          el texto real: coloca <code>conocimientos/anselmi-manual.txt</code> y recompila — el
-          entrenador lo citará con documento. <strong>No se incluyen citas inventadas.</strong>
+        <Aviso tipo="exito">
+          <strong>Libros cargados:</strong> el entrenador (IA y borrador local) usa el texto de los
+          tres libros de Horacio E. Anselmi que están en <code>conocimientos/</code> y los cita con
+          <strong> libro y página</strong>: <em>Manual de Fuerza, Potencia y Acondicionamiento Físico</em>,{' '}
+          <em>Actualizaciones sobre entrenamiento de la potencia</em> y <em>Cantidad de Calidad</em>.
+          La página se toma del marcador <code>[página N]</code> del propio texto y toda cita que no
+          se pueda localizar en el libro se descarta. El texto de <em>Cantidad de Calidad</em> se
+          obtuvo por OCR del PDF escaneado (puede tener errores menores). <strong>Nunca se inventan
+          citas, páginas ni cargas.</strong>
         </Aviso>
       </Panel>
 
@@ -184,7 +186,8 @@ export default function Biblioteca() {
               ) : (
                 resultados.map((r, i) => (
                   <blockquote key={i} className="fuente-doc">
-                    <strong>{r.documento}</strong> — término «{r.termino}»
+                    <strong>{r.libroTitulo || r.documento}</strong> — {r.autor}
+                    {r.pagina ? ` · pág. ${r.pagina}` : ''} · término «{r.termino}»
                     <br />
                     {r.fragmento}
                   </blockquote>
@@ -213,6 +216,8 @@ export default function Biblioteca() {
                   <div className="fila-detalle">
                     {d.autor} · {d.palabras.toLocaleString('es-CO')} palabras · {d.caracteres}{' '}
                     caracteres
+                    {d.libro && LIBROS_ANSELMI[d.libro] ? ' · libro de Anselmi' : ''}
+                    {d.notaOcr ? ' · texto por OCR' : ''}
                   </div>
                   <p className="texto-3 sin-margen" style={{ marginTop: 4 }}>
                     {d.ruta}
