@@ -41,6 +41,151 @@ export function semanaDeFecha(inicioISO, fechaISO) {
  *  - cada ejercicio dosifica repeticiones O segundos (no ambos vacíos);
  *  - sin volúmenes absurdos.
  */
+/**
+ * Corrige automáticamente los defectos más frecuentes de una propuesta de IA,
+ * sin tocar el contenido deportivo:
+ *  - fechas fuera del bloque de 4 semanas → se desplazan dentro del bloque;
+ *  - sesiones duplicadas → se descartan;
+ *  - en un mesociclo, las semanas sin sesiones se completan copiando la
+ *    plantilla de otra sesión del mismo bloque (mismo nombre de ejercicios);
+ *  - en una rutina, se garantiza un mínimo de 3 sesiones en fechas distintas;
+ *  - se normalizan texturas inválidas (reps y segundos a la vez, series absurdas).
+ * Devuelve la lista de arreglos aplicados para poder informarlos.
+ */
+export function repararPropuesta(propuesta) {
+  const arreglos = []
+  if (!propuesta || !Array.isArray(propuesta.sesiones) || !propuesta.sesiones.length) {
+    return { propuesta, arreglos }
+  }
+
+  const esMesociclo = propuesta.tipo === 'mesociclo'
+  const inicio = fechaValida(propuesta.inicio) ? propuesta.inicio : propuesta.sesiones[0].fecha
+  // Solo un mesociclo declara fecha de inicio de bloque. A una rutina NO se le
+  // añade `inicio`: si se hiciera, la validación la trataría como bloque de
+  // 4 semanas y la rechazaría (fallo corregido).
+  if (esMesociclo) propuesta.inicio = inicio || propuesta.inicio
+  const fin = sumarDias(inicio, 27)
+
+  // 1) Fechas fuera del bloque → se recolocan dentro, en su propio hueco semanal.
+  for (const sesion of propuesta.sesiones) {
+    if (!fechaValida(sesion.fecha)) continue
+    if (sesion.fecha > fin) {
+      // Fuera por exceso: se trae a la semana 4, mismo día de la semana.
+      const dias = Math.min(27, Math.floor((new Date(`${sesion.fecha}T12:00:00`) - new Date(`${inicio}T12:00:00`)) / 86400000))
+      const nueva = sumarDias(inicio, Math.min(27, Math.max(21, dias)))
+      arreglos.push(`Sesión del ${sesion.fecha} recolocada el ${nueva} (fuera del bloque).`)
+      sesion.fecha = nueva
+    } else if (sesion.fecha < inicio) {
+      const nueva = sumarDias(inicio, 0)
+      arreglos.push(`Sesión del ${sesion.fecha} recolocada el ${nueva} (anterior al inicio).`)
+      sesion.fecha = nueva
+    }
+  }
+
+  // 2) Duplicados (misma fecha + nombre): se conserva el primero.
+  const vistos = new Set()
+  const unicas = []
+  for (const sesion of propuesta.sesiones) {
+    const clave = `${sesion.fecha}|${(sesion.nombre || '').trim().toLowerCase()}`
+    if (vistos.has(clave)) {
+      arreglos.push(`Sesión duplicada el ${sesion.fecha} («${sesion.nombre}») descartada.`)
+      continue
+    }
+    vistos.add(clave)
+    unicas.push(sesion)
+  }
+  propuesta.sesiones = unicas
+
+  // 3) Dosis: si trae repeticiones y segundos, se conserva el que tenga sentido.
+  for (const sesion of propuesta.sesiones) {
+    for (const ej of sesion.ejercicios || []) {
+      const tieneReps = ej.repeticiones !== undefined && ej.repeticiones !== null
+      const tieneSeg = ej.segundos !== undefined && ej.segundos !== null
+      if (tieneReps && tieneSeg) {
+        // Isometrías y plancas se expresan en segundos; el resto en repeticiones.
+        if (/plancha|isometr|sostener|puente|hold/i.test(ej.nombre || '')) ej.repeticiones = null
+        else ej.segundos = null
+        arreglos.push(`«${ej.nombre}» tenía repeticiones y segundos: se dejó una sola dosis.`)
+      }
+      if (ej.series != null && !(Number(ej.series) >= 1 && Number(ej.series) <= 15)) {
+        ej.series = Math.min(15, Math.max(1, Number(ej.series) || 3))
+      }
+      if (Number(ej.pesoKg) === 0) ej.pesoKg = null
+    }
+  }
+
+  // 4) Cobertura de las 4 semanas (solo mesociclo): se completan las vacías.
+  if (esMesociclo) {
+    const plantillaSemana = [1, 2, 3, 4]
+      .map(n => ({
+        n,
+        sesiones: propuesta.sesiones.filter(s => semanaDeFecha(inicio, s.fecha) === n),
+      }))
+    const referencia =
+      plantillaSemana.find(w => w.sesiones.length)?.sesiones || propuesta.sesiones
+    for (const semana of plantillaSemana) {
+      if (semana.sesiones.length) continue
+      const objetivo = propuesta.semanas?.[semana.n - 1]?.objetivo || `Semana ${semana.n}`
+      // Se copia la sesión más corta como base (sin inventar ejercicios nuevos).
+      const base = referencia
+        .slice()
+        .sort((a, b) => (a.ejercicios || []).length - (b.ejercicios || []).length)[0]
+      propuesta.sesiones.push({
+        fecha: sumarDias(inicio, (semana.n - 1) * 7),
+        tipo: 'Gimnasio',
+        nombre: `${base?.nombre || 'Sesión'} · ${objetivo}`,
+        duracion: base?.duracion || 60,
+        rpe: base?.rpe ?? 6,
+        ejercicios: (base?.ejercicios || []).map(ej => ({ ...ej, pesoKg: null })),
+      })
+      arreglos.push(
+        `Semana ${semana.n} sin sesiones: se añadió una sesión basada en tu plantilla (${objetivo}).`,
+      )
+    }
+  }
+
+  // 5) Mínimo de sesiones en una rutina (3) en fechas distintas.
+  if (!esMesociclo && propuesta.sesiones.length < 3) {
+    const base = propuesta.sesiones[0]
+    const fechasUsadas = new Set(propuesta.sesiones.map(s => s.fecha))
+    let offset = 2
+    while (propuesta.sesiones.length < 3 && offset <= 10) {
+      const fecha = sumarDias(base.fecha, offset)
+      if (!fechasUsadas.has(fecha)) {
+        propuesta.sesiones.push({
+          fecha,
+          tipo: 'Gimnasio',
+          nombre: `${base.nombre || 'Sesión'} · variante`,
+          duracion: base.duracion || 60,
+          rpe: base.rpe ?? 6,
+          ejercicios: (base.ejercicios || []).map(ej => ({ ...ej, pesoKg: null })),
+        })
+        fechasUsadas.add(fecha)
+      }
+      offset += 2
+    }
+    if (propuesta.sesiones.length >= 3) {
+      arreglos.push('Se completó la rutina hasta 3 sesiones en días distintos.')
+    }
+  }
+
+  // 6) Máximo 6 sesiones por semana: se recortan las sobrantes.
+  const porSemana = new Map()
+  propuesta.sesiones = propuesta.sesiones.filter(s => {
+    const n = semanaDeFecha(inicio, s.fecha) ?? 1
+    const total = (porSemana.get(n) || 0) + 1
+    porSemana.set(n, total)
+    if (total > 6) {
+      arreglos.push(`Sesión del ${s.fecha} descartada: más de 6 en la semana ${n}.`)
+      return false
+    }
+    return true
+  })
+
+  propuesta.sesiones.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''))
+  return { propuesta, arreglos }
+}
+
 export function validarPropuesta(propuesta, datos) {
   const avisos = []
   if (!propuesta || typeof propuesta !== 'object') {
@@ -117,9 +262,16 @@ export function validarPropuesta(propuesta, datos) {
   // ------------------------------------------------------------
   // Planificación: fechas, reparto semanal, duplicados y coherencia
   // ------------------------------------------------------------
-  const inicioBloque = fechaValida(propuesta.inicio) ? propuesta.inicio : sesiones[0].fecha
-  const finBloque = sumarDias(inicioBloque, 27) // 4 semanas exactas
+  // El bloque de 4 semanas solo existe si la propuesta declara su inicio o es
+  // un mesociclo. Una rutina suelta NO se juzga como bloque (error corregido:
+  // antes se usaba la primera sesión como inicio y se exigían 4 semanas).
   const esMesociclo = propuesta.tipo === 'mesociclo'
+  const inicioBloque = fechaValida(propuesta.inicio)
+    ? propuesta.inicio
+    : esMesociclo
+      ? sesiones[0].fecha
+      : ''
+  const finBloque = inicioBloque ? sumarDias(inicioBloque, 27) : ''
 
   for (const sesion of sesiones) {
     // Todas las sesiones deben caer dentro de las 4 semanas del bloque.
@@ -153,10 +305,10 @@ export function validarPropuesta(propuesta, datos) {
   // Reparto semanal: se exige cobertura de las 4 semanas en los bloques
   // planificados (mesociclo o propuesta con fecha de inicio declarada).
   // Una rutina puntual de pocos días sigue siendo válida.
-  const esBloque = esMesociclo || fechaValida(propuesta.inicio)
+  const esBloque = Boolean(inicioBloque)
   const porSemana = new Map()
   for (const sesion of sesiones) {
-    const n = semanaDeFecha(inicioBloque, sesion.fecha)
+    const n = inicioBloque ? semanaDeFecha(inicioBloque, sesion.fecha) : 1
     if (!n) continue
     porSemana.set(n, (porSemana.get(n) || 0) + 1)
   }
@@ -232,8 +384,8 @@ export function validarPropuesta(propuesta, datos) {
   }
 
   const resumen = {
-    inicio: inicioBloque,
-    fin: finBloque,
+    inicio: inicioBloque || sesiones[0].fecha,
+    fin: finBloque || sesiones[sesiones.length - 1].fecha,
     sesiones: sesiones.length,
     porSemana: [1, 2, 3, 4].map(n => porSemana.get(n) || 0),
   }

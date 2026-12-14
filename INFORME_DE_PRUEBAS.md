@@ -12,7 +12,7 @@
 |---|---|
 | `npm install` | ✅ 128 paquetes instalados |
 | `npm run lint` (oxlint, 27 archivos) | ✅ **0 errores, 0 avisos** |
-| `npm test` (Vitest) | ✅ **97/97 pruebas en 7 archivos** |
+| `npm test` (Vitest) | ✅ **106/106 pruebas en 7 archivos** |
 | `npm run build` (Vite) | ✅ compilación limpia · `dist/` 349 KB JS + 16 KB CSS (gzip 105 KB + 4 KB) |
 | `npm run preview` + verificación HTTP | ✅ `index.html` 200 · JS 200 · CSS 200 · foto 200 · rutas relativas (`./assets`) |
 
@@ -42,7 +42,7 @@ Duración total de la suite: ≈ 7 s.
 
 ---
 
-## 3. Detalle de las 97 pruebas
+## 3. Detalle de las 106 pruebas
 
 ### `tests/store.test.js` (9)
 Creación de estado · migración v1→v2 sin pérdidas (perfil, calendario, gimnasio, registros sueltos, propuestas) · suscriptores · error claro de cuota · exportación v2 · rechazo de respaldos ajenos/corruptos · importación v2 · **importación del formato v1 original** · colecciones completas.
@@ -75,7 +75,7 @@ modelos que admiten `generateContent` · **propuestas largas: pide JSON estricto
 8 192 tokens de salida y, si aun así se corta, reintenta una vez con instrucciones
 de brevedad** (antes el JSON llegaba incompleto).
 
-### `tests/entrenador.test.js` (15)
+### `tests/entrenador.test.js` (23)
 Planificación de 4 semanas: suma de fechas y ubicación en su semana (incluye
 cruce de año) · mesociclo completo aceptado con resumen por semana · **rechazo
 de mesociclos con semanas vacías, sin descripción de las 4 semanas, fechas
@@ -84,9 +84,12 @@ contradictoria** · no guarda propuestas inválidas · avisos de choque con el
 calendario y de RPE ≥ 9 · el prompt exige comprobar tolerancia de hombro por el
 antecedente de clavícula · el contexto enviado incluye carga semanal, ACWR,
 disponibilidad y antecedentes declarados · reparto de días · fechas reales del
-bloque en la solicitud · corrección del intento anterior.
+bloque en la solicitud · corrección del intento anterior · **reparación automática del caso real: rutina
+de una sola sesión completada a 3 días, sesión fuera del bloque recolocada,
+semana vacía completada con la plantilla existente, duplicados descartados y
+dosis contradictorias normalizadas** · una propuesta ya válida no se toca.
 
-### `tests/app.test.jsx` (19)
+### `tests/app.test.jsx` (20)
 Portada e identidad · navegación de las 12 secciones · perfil · calendario (alta + validación RPE) · fútbol · gimnasio · plan · estados vacíos · entrenador IA (conexión obligatoria + borrador local etiquetado) · chat sin conexión · **flujo completo propuesta → aprobación → calendario** · exportación de respaldo · importación inválida sin daños · biblioteca · cuadrícula y filtros · persistencia inicial · **pestaña Conexión con canal de clave directa cifrada**.
 
 ---

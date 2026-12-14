@@ -27,7 +27,7 @@ import {
   desbloquearClave,
   borrarClave,
 } from '../secrets.js'
-import { validarPropuesta, guardarPropuesta, borradorLocal } from '../planning.js'
+import { validarPropuesta, repararPropuesta, guardarPropuesta, borradorLocal } from '../planning.js'
 import { cargarTextos } from '../knowledge.js'
 
 export default function Coach() {
@@ -286,7 +286,8 @@ export default function Coach() {
       let propuesta = null
       let validacion = null
       let correccion = ''
-      for (let intento = 0; intento < 2; intento++) {
+      let arreglos = []
+      for (let intento = 0; intento < 3; intento++) {
         propuesta = await generarPropuesta({
           proxyUrl,
           claveDirecta: claveActual(),
@@ -298,31 +299,47 @@ export default function Coach() {
           inicioSugerido: inicioBloque,
           correccion,
         })
+        // Primero se repara lo pequeño (fechas, duplicados, dosis, semana
+        // vacía) y después se valida. Solo si sigue mal se pide corrección.
+        const reparada = repararPropuesta(propuesta)
+        propuesta = reparada.propuesta
+        arreglos = [...arreglos, ...reparada.arreglos]
         validacion = validarPropuesta(propuesta, datos)
         if (validacion.ok) break
-        if (intento === 0) {
+
+        if (intento < 2) {
           setEstado({
             tipo: 'aviso',
-            texto: `La propuesta no cumplió un requisito (${validacion.error}). Pidiendo la corrección a la IA…`,
+            texto: `Ajustando la propuesta (${validacion.error}). Reintentando con la IA…`,
           })
-          correccion = validacion.error
+          correccion = `${validacion.error} Corrige exactamente eso y devuelve el JSON completo.`
         }
       }
 
-      if (propuesta && !validacion.ok) {
+      if (!validacion?.ok) {
+        // Último recurso: la propuesta no es válida, pero SÍ se muestra para
+        // que el usuario decida: nunca se guarda sola ni se aprueba sola.
+        setPrevia({ ...propuesta, fuente: 'ia', invalida: true })
+        setAvisosPropuesta([
+          ...(validacion?.avisos || []),
+          `Revisión pendiente: ${validacion?.error} Puedes corregirla a mano antes de aprobarla.`,
+          ...arreglos,
+        ])
         setEstado({
-          tipo: 'peligro',
-          texto: `La IA no logró una planificación válida: ${validacion.error} No se guardó nada; vuelve a intentarlo.`,
+          tipo: 'aviso',
+          texto:
+            'La propuesta quedó con un detalle por corregir (arriba). Revísala, ajústala y ' +
+            'guárdala cuando esté bien: no se ha guardado nada todavía.',
         })
         return
       }
 
       setPrevia({ ...propuesta, fuente: 'ia' })
-      setAvisosPropuesta(validacion.avisos)
+      setAvisosPropuesta([...(arreglos.length ? arreglos : []), ...validacion.avisos])
       setEstado({
         tipo: 'exito',
         texto:
-          'Propuesta generada y verificada (fechas, 4 semanas, reparto y dosis). ' +
+          'Propuesta generada y verificada (fechas, semanas, reparto y dosis). ' +
           'Queda PENDIENTE hasta que la apruebes.',
       })
     } catch (error) {
@@ -646,6 +663,11 @@ export default function Coach() {
                 valor={sesionesSemana}
                 onChange={setSesionesSemana}
                 opciones={['1', '2', '3', '4']}
+                ayuda={
+                  tipoPropuesta === 'mesociclo'
+                    ? 'Se reparten en las 4 semanas del mesociclo.'
+                    : 'Solo orientativo en una rutina: se ajusta a 3–8 sesiones.'
+                }
               />
             </div>
             <Campo
@@ -654,7 +676,17 @@ export default function Coach() {
               valor={objetivo}
               onChange={setObjetivo}
               placeholder={`Ej.: ${datos.perfil?.objetivos || 'mejorar potencia de salto y estabilidad'}`}
+              ayuda="Una o dos frases bastan. Los detalles diarios (días de pierna, core…) se registran en el calendario y el entrenador los tiene en cuenta."
             />
+            {objetivo.length > 220 && (
+              <div className="aviso aviso" style={{ marginBottom: 12 }}>
+                <span aria-hidden="true">⚠</span>
+                <div>
+                  El objetivo es muy largo ({objetivo.length} caracteres). Gemini puede quedarse sin
+                  espacio para terminar la propuesta: resúmelo en una o dos frases.
+                </div>
+              </div>
+            )}
             <div className="btn-grupo">
               <Boton onClick={generar} disabled={procesando || !conectado} variante="primary">
                 {procesando ? 'Generando…' : '✦ Generar con Gemini'}

@@ -39,7 +39,11 @@ const URL_DIRECTA = 'https://generativelanguage.googleapis.com/v1beta'
 
 // Las propuestas son JSON extensos (hasta 28 sesiones con ejercicios): con el
 // límite antiguo de 1024 la respuesta se cortaba y el JSON llegaba incompleto.
-const MAX_TOKENS_RESPUESTA = 8192
+// Salida: suficiente para un mesociclo completo pero sin agotar el presupuesto
+// del modelo (entrada + salida deben caber en la ventana de contexto).
+const MAX_TOKENS_RESPUESTA = 6144
+const MAX_TOKENS_RESPUESTA_CORTA = 4096
+const MAX_CARACTERES_DOCUMENTOS = 6000
 
 /** ¿El error de Google dice que el modelo ya no existe / no está disponible? */
 const esModeloRetirado = (mensaje) =>
@@ -608,9 +612,18 @@ export async function generarPropuesta({
   inicioSugerido,
   correccion,
 }) {
-  const documentos = contextoDocumental(objetivo || 'planificación fuerza potencia arquero')
+  // Los documentos se acotan: un contexto enorme reduce el espacio disponible
+  // para la respuesta y provocaba "la respuesta se cortó por longitud".
+  const documentosBrutos = contextoDocumental(
+    objetivo || 'planificación fuerza potencia arquero',
+  )
+  const documentos =
+    documentosBrutos.length > MAX_CARACTERES_DOCUMENTOS
+      ? `${documentosBrutos.slice(0, MAX_CARACTERES_DOCUMENTOS)}\n(fragmentos acotados por espacio)`
+      : documentosBrutos
   const sistema = promptSistema(datos, 1)
   // Bloque de 4 semanas con fechas exactas: la IA debe respetarlas.
+  const esMesociclo = tipo === 'mesociclo'
   const inicio = fechaValida(inicioSugerido) ? inicioSugerido : hoy()
   const diasPorSemana = repartirDias(Number(sesionesSemana) || 3)
 
@@ -620,15 +633,21 @@ export async function generarPropuesta({
     'CONTEXTO DEPORTIVO REAL:',
     construirContexto(datos),
     '',
-    `SOLICITUD: genera una ${tipo === 'mesociclo' ? 'propuesta de mesociclo de 4 semanas' : 'propuesta de rutina de gimnasio'} para este arquero.`,
+    `SOLICITUD: genera una ${esMesociclo ? 'PROPUESTA DE MESOCICLO de 4 semanas' : 'RUTINA DE GIMNASIO'} para este arquero.`,
     `Objetivo principal: ${objetivo || datos.perfil?.objetivos || 'mejorar rendimiento de guardameta'}.`,
-    `Disponibilidad de gimnasio: ${sesionesSemana} sesión(es) por semana.`,
-    `Fecha de inicio del bloque: ${inicio} (semana 1: ${inicio} a ${sumarDias(inicio, 6)}; semana 2: ${sumarDias(inicio, 7)} a ${sumarDias(inicio, 13)}; semana 3: ${sumarDias(inicio, 14)} a ${sumarDias(inicio, 20)}; semana 4: ${sumarDias(inicio, 21)} a ${sumarDias(inicio, 27)}).`,
+    esMesociclo
+      ? `Disponibilidad de gimnasio: ${sesionesSemana} sesión(es) por semana (${(Number(sesionesSemana) || 3) * 4} sesiones en total).`
+      : 'Formato: sesiones concretas para las próximas 1 a 2 semanas (entre 3 y 8 sesiones).',
+    esMesociclo
+      ? `Fecha de inicio del bloque: ${inicio} (semana 1: ${inicio} a ${sumarDias(inicio, 6)}; semana 2: ${sumarDias(inicio, 7)} a ${sumarDias(inicio, 13)}; semana 3: ${sumarDias(inicio, 14)} a ${sumarDias(inicio, 20)}; semana 4: ${sumarDias(inicio, 21)} a ${sumarDias(inicio, 27)}).`
+      : `Fecha de inicio sugerida: ${inicio}.`,
     `Reparto sugerido de sesiones dentro de cada semana (día 0 = lunes del bloque): ${diasPorSemana.join(', ')}.`,
     'REQUISITOS QUE SE VERIFICAN AUTOMÁTICAMENTE (si fallan, la propuesta se rechaza):',
-    `• Las 4 semanas con al menos una sesión cada una (${(Number(sesionesSemana) || 3) * 4} sesiones en total como mínimo recomendado).`,
-    '• Todas las fechas dentro del bloque indicado, sin repetir fecha + nombre de sesión.',
-    '• Máximo 6 sesiones por semana y máximo 6 ejercicios por sesión.',
+    esMesociclo
+      ? `• Las 4 semanas con al menos una sesión cada una (${(Number(sesionesSemana) || 3) * 4} sesiones en total).`
+      : '• Entre 3 y 8 sesiones, en fechas distintas dentro de las próximas dos semanas.',
+    '• Sin repetir fecha + nombre de sesión.',
+    '• Máximo 6 sesiones por semana y máximo 5 ejercicios por sesión.',
     '• Cada ejercicio con repeticiones O segundos (nunca ambos), series de 1 a 15.',
     '• Sin pesos inventados: pesoKg siempre null.',
     'Recuerda: justifica las cargas, aplica progresión y descarga, y comprueba tolerancia de hombro antes de cargas exigentes.',
@@ -648,24 +667,26 @@ export async function generarPropuesta({
     })
 
   const avisoCorta =
-    '\nIMPORTANTE: responde con un JSON COMPLETO y válido. Máximo 6 sesiones y máximo 6 ejercicios por sesión; textos breves.'
+    '\nIMPORTANTE: responde con un JSON COMPLETO y válido. Explicaciones de una sola frase por campo. Usa como máximo 4 sesiones y 6 ejercicios por sesión.'
   const avisoTruncada = () =>
     new Error(
-      'La IA no terminó la propuesta (respuesta demasiado larga). Vuelve a intentarlo en unos segundos.',
+      'Gemini se quedó sin espacio para terminar la propuesta. Suele ocurrir con objetivos muy largos: ' +
+        'acorta el objetivo (una o dos frases) o pide una rutina en vez de un mesociclo, y vuelve a intentarlo.',
     )
 
+  // Intento 1: límite completo. Si se corta, intento 2 con menos salida
+  // (más margen) y una propuesta más breve.
   let respuesta
-  try {
-    respuesta = await pedir(MAX_TOKENS_RESPUESTA)
-  } catch (error) {
-    // Si el JSON se truncó, segundo intento pidiendo una propuesta más corta.
-    const truncada = error.codigo === 'TRUNCADA' || /JSON incompleto/i.test(error.message)
-    if (!truncada) throw error
+  let presupuesto = MAX_TOKENS_RESPUESTA
+  for (let intento = 0; ; intento++) {
     try {
-      respuesta = await pedir(MAX_TOKENS_RESPUESTA, avisoCorta)
-    } catch (segundo) {
-      if (segundo.codigo === 'TRUNCADA') throw avisoTruncada()
-      throw segundo
+      respuesta = await pedir(presupuesto, intento === 0 ? '' : avisoCorta)
+      break
+    } catch (error) {
+      const truncada = error.codigo === 'TRUNCADA' || /JSON incompleto/i.test(error.message)
+      if (!truncada) throw error
+      if (intento >= 2) throw avisoTruncada()
+      presupuesto = MAX_TOKENS_RESPUESTA_CORTA
     }
   }
   try {

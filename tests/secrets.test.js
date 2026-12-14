@@ -340,7 +340,7 @@ describe('propuestas largas (JSON que antes se cortaba)', () => {
     })
     const cuerpo = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(cuerpo.generationConfig.responseMimeType).toBe('application/json')
-    expect(cuerpo.generationConfig.maxOutputTokens).toBe(8192)
+    expect(cuerpo.generationConfig.maxOutputTokens).toBe(6144)
   })
 
   it('si la respuesta se corta (MAX_TOKENS), reintenta una vez y devuelve la propuesta', async () => {
@@ -376,6 +376,6 @@ describe('propuestas largas (JSON que antes se cortaba)', () => {
         sesionesSemana: 3,
         tipo: 'rutina_gimnasio',
       }),
-    ).rejects.toThrow(/no terminó la propuesta/)
+    ).rejects.toThrow(/se quedó sin espacio/)
   })
 })
