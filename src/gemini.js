@@ -85,6 +85,50 @@ const urlProxyValida = (u) => Boolean(u && /^https?:\/\//i.test(u))
 
 const fechaValida = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '')
 
+/** Error de saturación del servicio (503 / "high demand"): se reintenta solo. */
+function errorDeSaturacion() {
+  const error = new Error(
+    'Gemini está saturado ahora mismo (mucha demanda). Se reintentó varias veces sin éxito: ' +
+      'prueba en unos minutos o usa el borrador local (sin IA).',
+  )
+  error.codigo = 'SATURADO'
+  return error
+}
+
+/** Error de tiempo agotado: se reintenta una vez con más margen. */
+function errorDeTiempo() {
+  const error = new Error(
+    'Gemini tardó demasiado en responder (a veces ocurre cuando está saturado). ' +
+      'Se intentó dos veces: prueba de nuevo en un momento o usa el borrador local (sin IA).',
+  )
+  error.codigo = 'TIEMPO'
+  return error
+}
+
+/** Espera con pausa antes de reintentar. */
+const esperar = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+/** Traduce los mensajes técnicos más frecuentes de Google al español claro. */
+export function traducirError(detalle) {
+  const texto = String(detalle || '')
+  if (/high demand|overloaded|unavailable|try again later/i.test(texto)) {
+    return 'El servicio está saturado por mucha demanda (suele ser pasajero).'
+  }
+  if (/quota|rate limit|exceeded/i.test(texto)) {
+    return 'Se agotó la cuota gratuita de Gemini.'
+  }
+  if (/api key not valid|api_key_invalid|invalid api key/i.test(texto)) {
+    return 'La clave de Gemini no es válida.'
+  }
+  if (/not found|no longer available|is not supported|does not exist/i.test(texto)) {
+    return 'Ese modelo ya no está disponible.'
+  }
+  if (/timeout|deadline/i.test(texto)) {
+    return 'Google tardó demasiado en responder.'
+  }
+  return texto.length > 160 ? `${texto.slice(0, 160)}…` : texto
+}
+
 /** Error de cuota agotada, redactado para el usuario (no es un fallo de la clave). */
 function errorDeCuota(detalle) {
   const espera = (String(detalle || '').match(/retry in ([^.,)]+)/i) || [])[1]
@@ -214,7 +258,24 @@ async function pedirAlModeloDirecto({
       if (respuesta.status === 429 || /quota|rate limit|exceeded/i.test(detalle)) {
         throw errorDeCuota(detalle)
       }
-      throw new Error(`El servicio de IA respondió con error: ${detalle}`)
+      // Saturación del servicio (503, "high demand", "overloaded"): se reintenta.
+      if (
+        respuesta.status === 503 ||
+        /high demand|overloaded|unavailable|try again later/i.test(detalle)
+      ) {
+        const error = new Error(detalle)
+        error.codigo = 'SATURADO'
+        throw error
+      }
+      {
+        const error = new Error(
+          `Gemini no pudo atender la solicitud (${respuesta.status}). ${traducirError(detalle)}`,
+        )
+        if (respuesta.status === 404 || esModeloRetirado(detalle)) {
+          error.codigo = 'MODELO_RETIRADO'
+        }
+        throw error
+      }
     }
     const candidato = datos?.candidates?.[0]
     const partes = candidato?.content?.parts || []
@@ -232,7 +293,7 @@ async function pedirAlModeloDirecto({
     return reply
   } catch (error) {
     if (error.name === 'AbortError') {
-      throw new Error('La consulta al entrenador IA tardó demasiado. Inténtalo de nuevo.')
+      throw errorDeTiempo()
     }
     if (error instanceof TypeError) {
       throw new Error(
@@ -280,7 +341,7 @@ async function pedirAlProxy({ proxyUrl, modelo, system, messages, timeoutMs }) {
     return reply
   } catch (error) {
     if (error.name === 'AbortError') {
-      throw new Error('La consulta al entrenador IA tardó demasiado. Inténtalo de nuevo.')
+      throw errorDeTiempo()
     }
     if (error instanceof TypeError) {
       throw new Error(
@@ -294,6 +355,55 @@ async function pedirAlProxy({ proxyUrl, modelo, system, messages, timeoutMs }) {
 }
 
 /**
+ * Resuelve los errores recuperables del canal directo: cuota agotada en un
+ * modelo (se prueba otro) y modelo retirado por Google (se busca uno vigente).
+ */
+async function manejarErrorDirecto(error, { claveDirecta, modelo, system, messages, json, maxTokens, timeoutMs }) {
+  // Cuota agotada en este modelo: se prueba otro modelo (cada uno tiene
+  // su propio límite diario en el plan gratuito).
+  if (error.codigo === 'CUOTA' && !error.alListar) {
+    const completos = await listarModelosCompletos(claveDirecta)
+    const alternos = completos
+      .map(m => (m.name || '').replace(/^models\//, ''))
+      .filter(n => n.includes('gemini') && n !== modelo && !/embedding|image|tts|live/i.test(n))
+      .slice(0, 3)
+    for (const alterno of alternos) {
+      try {
+        return await pedirAlModeloDirecto({
+          clave: claveDirecta,
+          modelo: alterno,
+          system,
+          messages,
+          timeoutMs,
+          json,
+          maxTokens,
+        })
+      } catch (segundo) {
+        if (segundo.codigo !== 'CUOTA') throw segundo
+      }
+    }
+    throw error
+  }
+  // Google retiró el modelo configurado: se busca uno vigente y se reintenta.
+  if (error.codigo !== 'MODELO_RETIRADO' && !esModeloRetirado(error.message)) throw error
+  const disponibles = await listarModelosCompletos(claveDirecta)
+  const alterno = elegirModeloDisponible(disponibles, MODELO_POR_DEFECTO)
+  if (!alterno || alterno === modelo) throw error
+  if (typeof console !== 'undefined') {
+    console.warn(`[ARQUERO PRO] «${modelo}» ya no está disponible. Se usó «${alterno}».`)
+  }
+  return pedirAlModeloDirecto({
+    clave: claveDirecta,
+    modelo: alterno,
+    system,
+    messages,
+    timeoutMs,
+    json,
+    maxTokens,
+  })
+}
+
+/**
  * Pregunta al modelo por el canal disponible (si hay proxy y clave, usa
  * el proxy y, si falla, intenta con la clave directa).
  * Sin ningún canal → error honesto; nunca se simula una respuesta de IA.
@@ -304,9 +414,10 @@ export async function consultarGemini({
   modelo,
   system,
   messages,
-  timeoutMs = 90000,
+  timeoutMs = 120000,
   json = false,
   maxTokens = MAX_TOKENS_RESPUESTA,
+  pausaMs = 1500,
 } = {}) {
   if (urlProxyValida(proxyUrl)) {
     try {
@@ -317,59 +428,38 @@ export async function consultarGemini({
     }
   }
   if (claveDirecta) {
-    try {
-      return await pedirAlModeloDirecto({
-        clave: claveDirecta,
-        modelo,
-        system,
-        messages,
-        timeoutMs,
-        json,
-        maxTokens,
-      })
-    } catch (error) {
-      // Cuota agotada en este modelo: se prueba otro modelo (cada uno tiene
-      // su propio límite diario en el plan gratuito).
-      if (error.codigo === 'CUOTA' && !error.alListar) {
-        const completos = await listarModelosCompletos(claveDirecta)
-        const alternos = completos
-          .map(m => (m.name || '').replace(/^models\//, ''))
-          .filter(n => n.includes('gemini') && n !== modelo && !/embedding|image|tts|live/i.test(n))
-          .slice(0, 3)
-        for (const alterno of alternos) {
-          try {
-            return await pedirAlModeloDirecto({
-              clave: claveDirecta,
-              modelo: alterno,
-              system,
-              messages,
-              timeoutMs,
-              json,
-              maxTokens,
-            })
-          } catch (segundo) {
-            if (segundo.codigo !== 'CUOTA') throw segundo
-          }
+    // Reintentos: la saturación (503/high demand) se intenta hasta 3 veces con
+    // pausas crecientes; el tiempo agotado, una vez más con el doble de margen.
+    let intentosSaturacion = 0
+    let intentosTiempo = 0
+    let tiempoActual = timeoutMs
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      try {
+        return await pedirAlModeloDirecto({
+          clave: claveDirecta,
+          modelo,
+          system,
+          messages,
+          timeoutMs: tiempoActual,
+          json,
+          maxTokens,
+        })
+      } catch (error) {
+        if (error.codigo === 'SATURADO' && intentosSaturacion < 2) {
+          intentosSaturacion += 1
+          await esperar(pausaMs * intentosSaturacion)
+          continue
         }
-        throw error
+        if (error.codigo === 'TIEMPO' && intentosTiempo < 1 && tiempoActual < 240000) {
+          intentosTiempo += 1
+          tiempoActual = Math.min(240000, Math.round(tiempoActual * 1.8))
+          continue
+        }
+        if (error.codigo === 'SATURADO') throw errorDeSaturacion()
+        if (error.codigo === 'TIEMPO') throw errorDeTiempo()
+        return manejarErrorDirecto(error, { claveDirecta, modelo, system, messages, json, maxTokens, timeoutMs: tiempoActual })
       }
-      // Google retiró el modelo configurado: se busca uno vigente y se reintenta.
-      if (!esModeloRetirado(error.message)) throw error
-      const disponibles = await listarModelosCompletos(claveDirecta)
-      const alterno = elegirModeloDisponible(disponibles, MODELO_POR_DEFECTO)
-      if (!alterno || alterno === modelo) throw error
-      if (typeof console !== 'undefined') {
-        console.warn(`[ARQUERO PRO] «${modelo}» ya no está disponible. Se usó «${alterno}».`)
-      }
-      return pedirAlModeloDirecto({
-        clave: claveDirecta,
-        modelo: alterno,
-        system,
-        messages,
-        timeoutMs,
-        json,
-        maxTokens,
-      })
     }
   }
   if (urlProxyValida(proxyUrl)) {
@@ -741,7 +831,7 @@ export async function generarPropuesta({
       messages: [{ role: 'user', content: user + extra }],
       json: true,
       maxTokens,
-      timeoutMs: 120000,
+      timeoutMs: 180000,
     })
 
   const avisoCorta =

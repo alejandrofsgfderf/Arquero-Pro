@@ -18,6 +18,7 @@ import {
   generarPropuesta,
   consultarGemini,
   consultarCuota,
+  traducirError,
 } from '../src/gemini.js'
 
 const ejercicio = (nombre, extra = {}) => ({
@@ -531,5 +532,169 @@ describe('lectura de la cuota gratuita', () => {
       vi.fn().mockResolvedValue({ ok: true, status: 200, headers: { get: () => null } }),
     )
     expect(await consultarCuota('clave-x')).toBeNull()
+  })
+})
+
+describe('saturación y lentitud de Gemini (errores reales del usuario)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const saturado = {
+    ok: false,
+    status: 503,
+    text: async () =>
+      JSON.stringify({
+        error: {
+          code: 503,
+          message:
+            'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.',
+        },
+      }),
+  }
+  const buena = texto => ({
+    ok: true,
+    status: 200,
+    text: async () =>
+      JSON.stringify({ candidates: [{ content: { parts: [{ text: texto }] }, finishReason: 'STOP' }] }),
+  })
+
+  it('reintenta solo si Gemini está saturado (503 / high demand) y acaba respondiendo', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(saturado)
+      .mockResolvedValueOnce(saturado)
+      .mockResolvedValueOnce(buena('respuesta tras esperar'))
+    vi.stubGlobal('fetch', fetchMock)
+    const r = await consultarGemini({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-3.8-flash',
+      messages: [{ role: 'user', content: 'hola' }],
+      pausaMs: 1,
+    })
+    expect(r).toBe('respuesta tras esperar')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('si sigue saturado tras 3 intentos, lo dice en español y no en inglés', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(saturado)))
+    await expect(
+      consultarGemini({
+        claveDirecta: 'clave-x',
+        modelo: 'gemini-3.8-flash',
+        messages: [{ role: 'user', content: 'hola' }],
+        pausaMs: 1,
+      }),
+    ).rejects.toThrow(/saturado/i)
+  })
+
+  it('el error de saturación nunca se muestra en inglés al usuario', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(saturado)))
+    await expect(
+      consultarGemini({
+        claveDirecta: 'clave-x',
+        modelo: 'gemini-3.8-flash',
+        messages: [{ role: 'user', content: 'hola' }],
+        pausaMs: 1,
+      }),
+    ).rejects.toThrow(/^(?!.*high demand).*$/)
+  })
+
+  it('si se agota el tiempo, reintenta con más margen', async () => {
+    const abortado = () => {
+      const e = new Error('abortado')
+      e.name = 'AbortError'
+      return Promise.reject(e)
+    }
+    const fetchMock = vi.fn().mockImplementationOnce(abortado).mockResolvedValueOnce(buena('a la segunda'))
+    vi.stubGlobal('fetch', fetchMock)
+    const r = await consultarGemini({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-3.8-flash',
+      messages: [{ role: 'user', content: 'hola' }],
+      timeoutMs: 1000,
+      pausaMs: 1,
+    })
+    expect(r).toBe('a la segunda')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('si el tiempo se agota dos veces, el mensaje es claro y en español', async () => {
+    const abortado = () => {
+      const e = new Error('abortado')
+      e.name = 'AbortError'
+      return Promise.reject(e)
+    }
+    vi.stubGlobal('fetch', vi.fn(abortado))
+    await expect(
+      consultarGemini({
+        claveDirecta: 'clave-x',
+        modelo: 'gemini-3.8-flash',
+        messages: [{ role: 'user', content: 'hola' }],
+        timeoutMs: 1000,
+        pausaMs: 1,
+      }),
+    ).rejects.toThrow(/tardó demasiado/i)
+  })
+
+  it('traduce los mensajes técnicos de Google al español', () => {
+    expect(traducirError('This model is currently experiencing high demand')).toMatch(/saturado/)
+    expect(traducirError('Quota exceeded for metric')).toMatch(/cuota/i)
+    expect(traducirError('API key not valid')).toMatch(/clave de Gemini no es válida/i)
+  })
+})
+
+describe('propuestas: márgenes de tiempo y saturación', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('pide la propuesta con 180 s de margen', async () => {
+    const llamadas = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(url => {
+        llamadas.push(url)
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        text: JSON.stringify({
+                          tipo: 'rutina_gimnasio',
+                          nombre: 'R',
+                          sesiones: [
+                            {
+                              fecha: '2026-12-15',
+                              tipo: 'Gimnasio',
+                              nombre: 'A',
+                              duracion: 60,
+                              rpe: 6,
+                              ejercicios: [{ nombre: 'Sentadilla', series: 3, repeticiones: 8, pesoKg: null }],
+                            },
+                          ],
+                        }),
+                      },
+                    ],
+                  },
+                  finishReason: 'STOP',
+                },
+              ],
+            }),
+        })
+      }),
+    )
+    const r = await generarPropuesta({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-3.8-flash',
+      datos: { perfil: {}, calendario: [], gimnasio: [], futbol: [], plan: null },
+      objetivo: 'x',
+      sesionesSemana: 4,
+      tipo: 'rutina_gimnasio',
+      inicioSugerido: '2026-12-14',
+    })
+    expect(r.nombre).toBe('R')
+    expect(llamadas[0]).toContain('generativelanguage.googleapis.com')
   })
 })

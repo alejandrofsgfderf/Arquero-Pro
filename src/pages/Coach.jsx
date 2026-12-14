@@ -290,6 +290,15 @@ export default function Coach() {
     setProcesando(true)
     setEstado({ tipo: 'info', texto: 'Analizando tu perfil, cargas y calendario…' })
     const inicioBloque = datos.plan?.inicio || hoy()
+
+    // Aviso progresivo: si Gemini tarda (está saturado), el usuario ve que
+    // sigue trabajando y no que se colgó.
+    const avisoLento = setTimeout(() => {
+      setEstado({
+        tipo: 'info',
+        texto: 'Gemini está tardando más de lo normal (puede estar saturado). Sigue intentando…',
+      })
+    }, 20000)
     try {
       // Hasta dos intentos: si la propuesta incumple la validación, se le
       // devuelve el problema concreto a la IA para que lo corrija.
@@ -354,10 +363,11 @@ export default function Coach() {
       })
     } catch (error) {
       setEstado({
-        tipo: /cuota/i.test(error.message) ? 'aviso' : 'peligro',
+        tipo: /cuota|saturad|tardó/i.test(error.message) ? 'aviso' : 'peligro',
         texto: error.message,
       })
     } finally {
+      clearTimeout(avisoLento)
       setProcesando(false)
     }
   }
