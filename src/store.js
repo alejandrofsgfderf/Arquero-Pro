@@ -88,7 +88,7 @@ export function estadoInicial() {
     biblioteca: [],
     ajustes: {
       proxyUrl: '',
-      modelo: 'gemini-2.0-flash',
+      modelo: 'gemini-3.8-flash',
     },
   }
 }

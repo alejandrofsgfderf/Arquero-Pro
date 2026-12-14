@@ -11,7 +11,12 @@ import {
   bloquearClave,
   borrarClave,
 } from '../src/secrets.js'
-import { consultarGemini, listarModelosDirectos } from '../src/gemini.js'
+import {
+  consultarGemini,
+  elegirModeloDisponible,
+  listarModelosDirectos,
+  MODELO_POR_DEFECTO,
+} from '../src/gemini.js'
 
 // jsdom no expone crypto.subtle en todos los entornos: se usa el de Node.
 if (!globalThis.crypto?.subtle) {
@@ -201,5 +206,84 @@ describe('canal directo de Gemini', () => {
     })
     expect(respuesta).toBe('por respaldo')
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('modelos vigentes (caso real: Google retira un modelo)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const MODELOS = [
+    'models/gemini-2.5-flash',
+    'models/gemini-3.8-flash',
+    'models/gemini-3.6-flash',
+    'models/text-embedding-004',
+    'models/gemini-2.5-flash-image',
+  ].map(name => ({ name, supportedGenerationMethods: ['generateContent'] }))
+
+  it('el modelo por defecto es de la familia vigente, no uno retirado', () => {
+    expect(MODELO_POR_DEFECTO).toBe('gemini-3.8-flash')
+  })
+
+  it('elige el flash más reciente y descarta modelos que no generan texto', () => {
+    const elegido = elegirModeloDisponible(MODELOS, MODELO_POR_DEFECTO)
+    expect(elegido).toBe('gemini-3.8-flash')
+    // Ignora modelos sin generateContent aunque sean de la familia gemini
+    const soloImagen = [{ name: 'models/gemini-3.1-flash-image', supportedGenerationMethods: ['predict'] }]
+    expect(elegirModeloDisponible(soloImagen, null)).toBeNull()
+  })
+
+  it('si el modelo configurado ya no existe, reintenta con uno vigente', async () => {
+    const errorRetirado = {
+      ok: false,
+      status: 404,
+      text: async () =>
+        JSON.stringify({
+          error: {
+            message:
+              'This model models/gemini-2.0-flash is no longer available. Please update your code to use models/gemini-3.8-flash.',
+          },
+        }),
+    }
+    const respuestaBuena = {
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: 'respuesta buena' }] } }] }),
+    }
+    const listaModelos = { ok: true, status: 200, text: async () => '{}', json: async () => ({ models: MODELOS }) }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errorRetirado) // intento con el modelo viejo
+      .mockResolvedValueOnce(listaModelos) // consulta de modelos disponibles
+      .mockResolvedValueOnce(respuestaBuena) // reintento con el modelo vigente
+    vi.stubGlobal('fetch', fetchMock)
+
+    const r = await consultarGemini({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-2.0-flash',
+      messages: [{ role: 'user', content: 'hola' }],
+    })
+    expect(r).toBe('respuesta buena')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock.mock.calls[0][0]).toContain('/models/gemini-2.0-flash:generateContent')
+    expect(fetchMock.mock.calls[2][0]).toContain('/models/gemini-3.8-flash:generateContent')
+  })
+
+  it('propaga el error si no hay ningún modelo alternativo', async () => {
+    const errorRetirado = {
+      ok: false,
+      status: 404,
+      text: async () => JSON.stringify({ error: { message: 'model not found' } }),
+    }
+    const sinModelos = { ok: true, status: 200, json: async () => ({ models: [] }), text: async () => '{}' }
+    const fetchMock = vi.fn().mockResolvedValueOnce(errorRetirado).mockResolvedValueOnce(sinModelos)
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(
+      consultarGemini({
+        claveDirecta: 'clave-x',
+        modelo: 'gemini-9-inexistente',
+        messages: [{ role: 'user', content: 'hola' }],
+      }),
+    ).rejects.toThrow(/no devuelve modelos|not found/i)
   })
 })

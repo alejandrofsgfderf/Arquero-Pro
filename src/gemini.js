@@ -17,13 +17,54 @@
 import { contextoDocumental } from './knowledge.js'
 import { hoy } from './store.js'
 
+// Modelo por defecto: el más capaz y económico de la familia vigente.
+// Google retira modelos con el tiempo; si eso ocurre, la app se recupera
+// sola (ver `esModeloRetirado` y el respaldo en `consultarGemini`).
+export const MODELO_POR_DEFECTO = 'gemini-3.8-flash'
+
 export const MODELOS_SUGERIDOS = [
-  'gemini-2.0-flash',
-  'gemini-2.5-flash',
-  'gemini-1.5-flash',
+  MODELO_POR_DEFECTO,
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
 ]
 
 const URL_DIRECTA = 'https://generativelanguage.googleapis.com/v1beta'
+
+/** ¿El error de Google dice que el modelo ya no existe / no está disponible? */
+const esModeloRetirado = (mensaje) =>
+  /no longer available|not found|is not supported|does not exist|unsupported model/i.test(
+    String(mensaje || ''),
+  )
+
+/**
+ * Elige un modelo disponible de la lista real de Google, prefiriendo los
+ * flash recientes. Devuelve null si no hay ninguno válido.
+ */
+export function elegirModeloDisponible(disponibles, preferido) {
+  const APTO = /generateContent/
+  const lista = (disponibles || []).filter(m => {
+    const nombre = String(m?.nombre ?? m?.name ?? '').replace(/^models\//, '')
+    if (!nombre.includes('gemini')) return false
+    if (/embedding|vision|aqa|image\b|imagen|tts|live|nano-banana/i.test(nombre)) return false
+    // Si Google informa los métodos soportados, exige generateContent.
+    const metodos = m?.metodos ?? m?.supportedGenerationMethods
+    if (Array.isArray(metodos) && !metodos.some(x => APTO.test(x))) return false
+    return true
+  })
+  const nombres = lista.map(m => String(m?.nombre ?? m?.name ?? '').replace(/^models\//, ''))
+  if (!nombres.length) return null
+  if (preferido && nombres.includes(preferido)) return preferido
+  const flash = nombres.filter(n => /flash/.test(n) && !/lite|thinking|exp/i.test(n))
+  const orden = flash.length ? flash : nombres
+  // Ej. "gemini-3.8-flash" antes que "gemini-3.6-flash"; empate → el más corto.
+  return orden
+    .slice()
+    .sort((a, b) => {
+      const num = s => parseFloat((s.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0)
+      const corto = s => (s.match(/-/g) || []).length
+      return num(b) - num(a) || corto(a) - corto(b)
+    })[0]
+}
 
 const urlProxyValida = (u) => Boolean(u && /^https?:\/\//i.test(u))
 
@@ -36,10 +77,10 @@ const encabezadosDirectos = (clave) => ({
   'x-goog-api-key': clave,
 })
 
-/** Lista modelos con la clave directa (valida la clave contra Google). */
-export async function listarModelosDirectos(clave) {
+/** Trae la metadata completa de modelos (valida la clave contra Google). */
+export async function listarModelosCompletos(clave) {
   if (!clave) throw new Error('No hay ninguna clave desbloqueada en este navegador.')
-  const r = await fetch(`${URL_DIRECTA}/models?pageSize=100`, {
+  const r = await fetch(`${URL_DIRECTA}/models?pageSize=200`, {
     method: 'GET',
     headers: encabezadosDirectos(clave),
   })
@@ -49,13 +90,19 @@ export async function listarModelosDirectos(clave) {
     )
   }
   const d = await r.json()
-  const nombres = (d.models || [])
-    .map(m => (m.name || '').replace(/^models\//, ''))
-    .filter(n => n.includes('gemini') && !n.includes('embedding'))
-  if (!nombres.length) {
+  const modelos = (d.models || []).filter(m => m?.name)
+  if (!modelos.length) {
     throw new Error('La clave funciona pero no devuelve modelos de generación.')
   }
-  return nombres
+  return modelos
+}
+
+/** Lista de nombres de modelos (lista plana que consume la interfaz). */
+export async function listarModelosDirectos(clave) {
+  const modelos = await listarModelosCompletos(clave)
+  return modelos
+    .map(m => (m.name || '').replace(/^models\//, ''))
+    .filter(n => n.includes('gemini') && !n.includes('embedding'))
 }
 
 async function pedirAlModeloDirecto({ clave, modelo, system, messages, timeoutMs }) {
@@ -185,7 +232,31 @@ export async function consultarGemini({
     }
   }
   if (claveDirecta) {
-    return pedirAlModeloDirecto({ clave: claveDirecta, modelo, system, messages, timeoutMs })
+    try {
+      return await pedirAlModeloDirecto({
+        clave: claveDirecta,
+        modelo,
+        system,
+        messages,
+        timeoutMs,
+      })
+    } catch (error) {
+      // Google retiró el modelo configurado: se busca uno vigente y se reintenta.
+      if (!esModeloRetirado(error.message)) throw error
+      const disponibles = await listarModelosCompletos(claveDirecta)
+      const alterno = elegirModeloDisponible(disponibles, MODELO_POR_DEFECTO)
+      if (!alterno || alterno === modelo) throw error
+      if (typeof console !== 'undefined') {
+        console.warn(`[ARQUERO PRO] «${modelo}» ya no está disponible. Se usó «${alterno}».`)
+      }
+      return pedirAlModeloDirecto({
+        clave: claveDirecta,
+        modelo: alterno,
+        system,
+        messages,
+        timeoutMs,
+      })
+    }
   }
   if (urlProxyValida(proxyUrl)) {
     throw new Error('Sin conexión a IA: no hay clave directa disponible como respaldo.')
