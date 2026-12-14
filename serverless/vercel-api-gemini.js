@@ -41,7 +41,7 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido.' })
 
-  const { model = 'gemini-2.0-flash', system = '', messages = [] } = req.body || {}
+  const { model = 'gemini-3.8-flash', system = '', messages = [] } = req.body || {}
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({ error: 'Faltan mensajes.' })
   }

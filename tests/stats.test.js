@@ -14,18 +14,46 @@ import {
   alertasRecuperacion,
 } from '../src/stats.js'
 import { cargarDatos, estadoInicial, __reiniciarCache } from '../src/store.js'
+import { afterEach, vi } from 'vitest'
+
+// ------------------------------------------------------------------
+// Fecha fija: "hoy" es SIEMPRE el domingo 13/12/2026. Las pruebas de
+// semanas dependían del día real de ejecución (pasaban el domingo y
+// fallaban el lunes), lo que rompía el despliegue automático.
+// ------------------------------------------------------------------
+const HOY_FIJO = new Date('2026-12-13T12:00:00')
+
+function aISO(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 function fechaHace(dias) {
-  const d = new Date()
+  const d = new Date(HOY_FIJO)
   d.setDate(d.getDate() - dias)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return aISO(d)
+}
+
+// Fecha situada en la semana ISO indicada (0 = semana actual, 1 = anterior…)
+// y en un día concreto (0 = lunes … 6 = domingo). Así las pruebas de
+// semanas no dependen del día real en que se ejecuten.
+function fechaEnSemana(semanasAtras, diaDesdeLunes) {
+  const lunes = lunesDe(aISO(HOY_FIJO))
+  const d = new Date(`${lunes}T12:00:00`)
+  d.setDate(d.getDate() - semanasAtras * 7 + diaDesdeLunes)
+  return aISO(d)
 }
 
 describe('estadísticas', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(HOY_FIJO)
     localStorage.clear()
     __reiniciarCache()
     cargarDatos()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('sin registros no inventa cifras', () => {
@@ -50,10 +78,10 @@ describe('estadísticas', () => {
     const datos = {
       ...estadoInicial(),
       calendario: [
-        { id: '1', fecha: fechaHace(1), tipo: 'Fútbol', titulo: 'Entreno', duracion: 90, rpe: 7, estado: 'Realizada' },
-        { id: '2', fecha: fechaHace(2), tipo: 'Gimnasio', titulo: 'Fuerza', duracion: 60, rpe: 8, estado: 'Realizada' },
-        { id: '3', fecha: fechaHace(3), tipo: 'Fútbol', titulo: 'Programada', duracion: 90, rpe: 7, estado: 'Programada' },
-        { id: '4', fecha: fechaHace(4), tipo: 'Fútbol', titulo: 'Sin RPE', duracion: 90, rpe: null, estado: 'Realizada' },
+        { id: '1', fecha: fechaEnSemana(0, 0), tipo: 'Fútbol', titulo: 'Entreno', duracion: 90, rpe: 7, estado: 'Realizada' },
+        { id: '2', fecha: fechaEnSemana(0, 1), tipo: 'Gimnasio', titulo: 'Fuerza', duracion: 60, rpe: 8, estado: 'Realizada' },
+        { id: '3', fecha: fechaEnSemana(0, 2), tipo: 'Fútbol', titulo: 'Programada', duracion: 90, rpe: 7, estado: 'Programada' },
+        { id: '4', fecha: fechaEnSemana(0, 3), tipo: 'Fútbol', titulo: 'Sin RPE', duracion: 90, rpe: null, estado: 'Realizada' },
       ],
     }
     const semanas = cargasPorSemana(datos, 4)
@@ -73,13 +101,13 @@ describe('estadísticas', () => {
   })
 
   it('ACWR calcula ratio con historial suficiente', () => {
+    // 4 semanas ISO completas: la actual y las 3 anteriores (lunes→domingo).
     const calendario = []
     for (let semana = 0; semana < 4; semana++) {
       for (let d = 0; d < 7; d++) {
-        const dias = semana * 7 + d
         calendario.push({
           id: `${semana}-${d}`,
-          fecha: fechaHace(dias),
+          fecha: fechaEnSemana(semana, d),
           tipo: 'Fútbol',
           titulo: 'Entreno',
           duracion: 60,

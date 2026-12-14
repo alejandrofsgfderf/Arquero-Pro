@@ -62,7 +62,7 @@ export default {
       return json({ error: 'JSON inválido.' }, 400, cabeceras)
     }
 
-    const model = cuerpo.model || 'gemini-2.0-flash'
+    const model = cuerpo.model || 'gemini-3.8-flash'
     const system = typeof cuerpo.system === 'string' ? cuerpo.system : ''
     const messages = Array.isArray(cuerpo.messages) ? cuerpo.messages : []
     if (messages.length === 0) {

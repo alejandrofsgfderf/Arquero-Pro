@@ -13,6 +13,9 @@ import { actualizar, hoy } from '../store.js'
 import {
   listarModelos,
   listarModelosDirectos,
+  listarModelosCompletos,
+  elegirModeloDisponible,
+  MODELO_POR_DEFECTO,
   generarPropuesta,
   conversar,
   MODELOS_SUGERIDOS,
@@ -58,6 +61,30 @@ export default function Coach() {
   // Canal activo: proxy si hay URL válida; si no, clave directa desbloqueada.
   const hayProxy = Boolean(proxyUrl && /^https?:\/\//i.test(proxyUrl))
   const conectado = hayProxy || claveLista
+
+  // Si Google retiró el modelo guardado, se cambia solo al vigente y queda
+  // guardado para las próximas consultas.
+  async function actualizarModeloSiCambio() {
+    const clave = claveActual()
+    if (!clave) return
+    try {
+      const completos = await listarModelosCompletos(clave)
+      const vigente = elegirModeloDisponible(completos, MODELO_POR_DEFECTO)
+      if (!vigente) return
+      const disponibles = completos.map(m => (m.name || '').replace(/^models\//, ''))
+      setModelosRemotos(disponibles)
+      if (!disponibles.includes(modelo)) {
+        setModelo(vigente)
+        actualizar(d => ({ ...d, ajustes: { ...d.ajustes, modelo: vigente } }))
+        setEstado({
+          tipo: 'aviso',
+          texto: `Modelo actualizado automáticamente a ${vigente}.`,
+        })
+      }
+    } catch {
+      // Silencioso: la consulta con el modelo actual ya funcionó.
+    }
+  }
 
   function sincronizarClave() {
     setClaveGuardada(hayClaveGuardada())
@@ -140,6 +167,14 @@ export default function Coach() {
       sincronizarClave()
       const modelos = await listarModelosDirectos(clave)
       setModelosRemotos(modelos)
+      const vigente = elegirModeloDisponible(
+        modelos.map(nombre => ({ name: `models/${nombre}` })),
+        MODELO_POR_DEFECTO,
+      )
+      if (vigente && !modelos.includes(modelo)) {
+        setModelo(vigente)
+        actualizar(d => ({ ...d, ajustes: { ...d.ajustes, modelo: vigente } }))
+      }
       setEstado({
         tipo: 'exito',
         texto:
@@ -219,6 +254,7 @@ export default function Coach() {
         pregunta: texto,
         documentosActivos: cargarTextos().length,
       })
+      await actualizarModeloSiCambio()
       setHistorial(h => [...h, { rol: 'ia', texto: respuesta, ts: Date.now() }])
     } catch (error) {
       setHistorial(h => [
@@ -438,14 +474,30 @@ export default function Coach() {
             )}
 
             {claveGuardada && claveLista && (
-              <div className="btn-grupo" style={{ marginBottom: 24 }}>
-                <Boton onClick={probarConexion} disabled={procesando}>
-                  Probar conexión con Google
-                </Boton>
-                <Boton onClick={eliminarDirecta} variante="fantasma">
-                  Eliminar clave de este dispositivo
-                </Boton>
-              </div>
+              <>
+                <Campo
+                  etiqueta="Modelo de Gemini"
+                  valor={modelo}
+                  onChange={valor => {
+                    setModelo(valor)
+                    actualizar(d => ({ ...d, ajustes: { ...d.ajustes, modelo: valor } }))
+                  }}
+                  opciones={[...new Set([...MODELOS_SUGERIDOS, ...(modelosRemotos || []), modelo])]}
+                  ayuda={
+                    modelosRemotos
+                      ? 'Lista leída de tu cuenta de Google. Si un modelo deja de existir, la app cambia sola al vigente.'
+                      : 'Pulsa «Probar conexión» para leer la lista real de tu cuenta.'
+                  }
+                />
+                <div className="btn-grupo" style={{ marginBottom: 24 }}>
+                  <Boton onClick={probarConexion} disabled={procesando}>
+                    Probar conexión con Google
+                  </Boton>
+                  <Boton onClick={eliminarDirecta} variante="fantasma">
+                    Eliminar clave de este dispositivo
+                  </Boton>
+                </div>
+              </>
             )}
 
             <hr style={{ border: 0, borderTop: '1px solid var(--panel-3)', margin: '0 0 18px' }} />
