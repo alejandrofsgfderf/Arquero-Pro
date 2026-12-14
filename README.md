@@ -45,7 +45,7 @@ para exportar un archivo JSON y llevarlo a otro equipo. No hay nube en esta vers
 ```bash
 npm install
 npm run dev      # desarrollo
-npm test         # 80 pruebas (vitest + testing-library)
+npm test         # 97 pruebas (vitest + testing-library)
 npm run build    # compila a dist/
 npm run lint     # oxlint
 npm run preview  # sirve dist/ en http://localhost:4173
@@ -127,11 +127,45 @@ Guardar. Si hay URL válida se usa el proxy primero; si falla, se usa la clave
 directa como respaldo. Detalles: [`serverless/README.md`](serverless/README.md).
 
 **Estado:** el frontend está implementado y probado (cifrado local, validación,
-errores de red, estados de carga, generación y aprobación de propuestas; 80
+errores de red, estados de carga, generación y aprobación de propuestas; 97
 pruebas automatizadas). La conexión real con Gemini **no pudo probarse en este
 entorno** porque la red del entorno no alcanza a Google: verifícala en la app
 con el botón *Probar conexión*. Mientras no haya canal, el entrenador funciona
 en modo *borrador local* etiquetado («sin IA»).
+
+---
+
+## 4-bis. Entrenador inteligente: qué analiza y qué verifica
+
+Cada propuesta se genera con un **análisis deportivo real** construido desde tus
+datos (no hay recomendaciones genéricas):
+
+- perfil y objetivos; experiencia y equipamiento; disponibilidad declarada;
+- cargas de las últimas 4 semanas (fútbol + gimnasio), RPE medio y **ACWR**;
+- alertas de recuperación y sesiones ya realizadas;
+- calendario próximo (partidos y entrenamientos) para no cargar fuerza el día
+  previo a competir;
+- antecedentes médicos y **tolerancia del hombro** declarados por ti.
+
+**Un mesociclo se entrega completo**: 4 semanas con fechas reales consecutivas,
+el número de sesiones semanales que pidas, repartidas en días separados, con
+progresión y descarga justificadas.
+
+**Verificación automática antes de mostrarla** (si falla, no se guarda):
+fechas dentro del bloque · las 4 semanas cubiertas · máximo 6 sesiones por
+semana · sin duplicados · repeticiones **o** segundos (nunca ambos) · series
+1–15 · ningún peso inventado. Si algo no cumple, la app **le devuelve el error
+concreto a la IA y le pide que lo corrija** una vez; si vuelve a fallar, te lo
+dice y no guarda nada.
+
+**Antecedente de clavícula:** el entrenador no asume dolor ni limitación
+actuales, pero exige comprobar tolerancia y movilidad antes de cargas
+exigentes de hombro y no prescribe máximos. Mientras no declares tolerancia ni
+autorización médica, esos ejercicios quedan marcados como pendientes.
+
+**Control del usuario sin cambios:** propuesta → revisión → aprobación →
+ejecución. Nada se convierte en sesión realizada automáticamente ni se
+sobrescriben rutinas aprobadas o registros históricos.
 
 ---
 

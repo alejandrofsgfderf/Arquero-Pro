@@ -34,6 +34,17 @@ describe('ARQUERO PRO — interfaz', () => {
     expect(screen.getByRole('heading', { name: 'Inicio' })).toBeTruthy()
   })
 
+  it('el perfil avisa de los datos que faltan sin inventarlos', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    await navegarA(user, 'Mi perfil')
+    expect(screen.getByText(/Datos que mejoran la precisión del entrenador/)).toBeTruthy()
+    // Los campos del antecedente médico existen y están vacíos
+    expect(screen.getByLabelText('Antecedentes médicos').value).toBe('')
+    expect(screen.getByLabelText('Tolerancia actual del hombro').value).toBe('')
+    expect(screen.getByLabelText('Restricciones médicas conocidas').value).toBe('')
+  })
+
   it('navega por todas las secciones sin errores', async () => {
     const user = userEvent.setup()
     renderApp()

@@ -278,27 +278,52 @@ export default function Coach() {
       return
     }
     setProcesando(true)
-    setEstado({ tipo: 'info', texto: 'Generando propuesta con Gemini…' })
+    setEstado({ tipo: 'info', texto: 'Analizando tu perfil, cargas y calendario…' })
+    const inicioBloque = datos.plan?.inicio || hoy()
     try {
-      const propuesta = await generarPropuesta({
-        proxyUrl,
-        claveDirecta: claveActual(),
-        modelo,
-        datos,
-        objetivo,
-        sesionesSemana,
-        tipo: tipoPropuesta,
-      })
-      const validacion = validarPropuesta(propuesta, datos)
-      if (!validacion.ok) {
-        setEstado({ tipo: 'peligro', texto: `La propuesta no pasó la validación: ${validacion.error}` })
+      // Hasta dos intentos: si la propuesta incumple la validación, se le
+      // devuelve el problema concreto a la IA para que lo corrija.
+      let propuesta = null
+      let validacion = null
+      let correccion = ''
+      for (let intento = 0; intento < 2; intento++) {
+        propuesta = await generarPropuesta({
+          proxyUrl,
+          claveDirecta: claveActual(),
+          modelo,
+          datos,
+          objetivo,
+          sesionesSemana,
+          tipo: tipoPropuesta,
+          inicioSugerido: inicioBloque,
+          correccion,
+        })
+        validacion = validarPropuesta(propuesta, datos)
+        if (validacion.ok) break
+        if (intento === 0) {
+          setEstado({
+            tipo: 'aviso',
+            texto: `La propuesta no cumplió un requisito (${validacion.error}). Pidiendo la corrección a la IA…`,
+          })
+          correccion = validacion.error
+        }
+      }
+
+      if (propuesta && !validacion.ok) {
+        setEstado({
+          tipo: 'peligro',
+          texto: `La IA no logró una planificación válida: ${validacion.error} No se guardó nada; vuelve a intentarlo.`,
+        })
         return
       }
+
       setPrevia({ ...propuesta, fuente: 'ia' })
       setAvisosPropuesta(validacion.avisos)
       setEstado({
         tipo: 'exito',
-        texto: 'Propuesta generada. Revísala: queda como PENDIENTE hasta que la apruebes.',
+        texto:
+          'Propuesta generada y verificada (fechas, 4 semanas, reparto y dosis). ' +
+          'Queda PENDIENTE hasta que la apruebes.',
       })
     } catch (error) {
       setEstado({ tipo: 'peligro', texto: error.message })

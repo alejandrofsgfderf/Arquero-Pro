@@ -14,6 +14,23 @@ const nombreValido = v => typeof v === 'string' && v.trim().length > 0
 const entre = (n, min, max) => Number.isInteger(n) && n >= min && n <= max
 const fechaValida = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '')
 
+/** Suma días a una fecha ISO (AAAA-MM-DD) sin desfases de zona horaria. */
+export function sumarDias(fechaISO, dias) {
+  if (!fechaValida(fechaISO)) return ''
+  const d = new Date(`${fechaISO}T12:00:00`)
+  d.setDate(d.getDate() + dias)
+  return aISO(d)
+}
+
+/** Número de semana (1–4) de una fecha dentro de un bloque de 4 semanas. */
+export function semanaDeFecha(inicioISO, fechaISO) {
+  if (!fechaValida(inicioISO) || !fechaValida(fechaISO)) return null
+  const ms = new Date(`${fechaISO}T12:00:00`) - new Date(`${inicioISO}T12:00:00`)
+  const dias = Math.floor(ms / 86400000)
+  if (dias < 0) return null
+  return Math.floor(dias / 7) + 1
+}
+
 /**
  * Valida una propuesta generada (IA o local).
  * Devuelve { ok: true, avisos: [] } o { ok: false, error, avisos: [] }
@@ -97,7 +114,137 @@ export function validarPropuesta(propuesta, datos) {
     avisos.push('Ningún peso fue inventado: revisa y ajusta las cargas manualmente.')
   }
 
-  return { ok: true, avisos }
+  // ------------------------------------------------------------
+  // Planificación: fechas, reparto semanal, duplicados y coherencia
+  // ------------------------------------------------------------
+  const inicioBloque = fechaValida(propuesta.inicio) ? propuesta.inicio : sesiones[0].fecha
+  const finBloque = sumarDias(inicioBloque, 27) // 4 semanas exactas
+  const esMesociclo = propuesta.tipo === 'mesociclo'
+
+  for (const sesion of sesiones) {
+    // Todas las sesiones deben caer dentro de las 4 semanas del bloque.
+    if (esMesociclo && (sesion.fecha < inicioBloque || sesion.fecha > finBloque)) {
+      return {
+        ok: false,
+        error: `La sesión del ${sesion.fecha} queda fuera del bloque de 4 semanas (${inicioBloque} a ${finBloque}).`,
+        avisos,
+      }
+    }
+    // Un peso de 0 no tiene sentido: se deja sin definir para que lo ponga el usuario.
+    for (const ej of sesion.ejercicios || []) {
+      if (Number(ej.pesoKg) === 0) ej.pesoKg = null
+    }
+  }
+
+  // Sin sesiones duplicadas (misma fecha + mismo nombre de sesión).
+  const vistos = new Set()
+  for (const sesion of sesiones) {
+    const clave = `${sesion.fecha}|${(sesion.nombre || '').trim().toLowerCase()}`
+    if (vistos.has(clave)) {
+      return {
+        ok: false,
+        error: `Hay sesiones duplicadas el ${sesion.fecha} («${sesion.nombre}»).`,
+        avisos,
+      }
+    }
+    vistos.add(clave)
+  }
+
+  // Reparto semanal: se exige cobertura de las 4 semanas en los bloques
+  // planificados (mesociclo o propuesta con fecha de inicio declarada).
+  // Una rutina puntual de pocos días sigue siendo válida.
+  const esBloque = esMesociclo || fechaValida(propuesta.inicio)
+  const porSemana = new Map()
+  for (const sesion of sesiones) {
+    const n = semanaDeFecha(inicioBloque, sesion.fecha)
+    if (!n) continue
+    porSemana.set(n, (porSemana.get(n) || 0) + 1)
+  }
+  const semanasVacias = [1, 2, 3, 4].filter(n => !porSemana.has(n))
+  if (esBloque && semanasVacias.length) {
+    return {
+      ok: false,
+      error: `Faltan sesiones en la semana ${semanasVacias.join(', ')}. Un bloque de 4 semanas debe cubrir las cuatro.`,
+      avisos,
+    }
+  }
+  for (const [n, cantidad] of porSemana) {
+    if (cantidad > 6) {
+      return {
+        ok: false,
+        error: `La semana ${n} tiene ${cantidad} sesiones: demasiadas para recuperar. Máximo 6.`,
+        avisos,
+      }
+    }
+  }
+
+  // Coherencia de dosis: repeticiones y segundos no se usan a la vez.
+  for (const sesion of sesiones) {
+    for (const ej of sesion.ejercicios || []) {
+      const tieneReps = ej.repeticiones !== undefined && ej.repeticiones !== null
+      const tieneSeg = ej.segundos !== undefined && ej.segundos !== null
+      if (tieneReps && tieneSeg) {
+        return {
+          ok: false,
+          error: `«${ej.nombre}» indica repeticiones y segundos a la vez: elige uno.`,
+          avisos,
+        }
+      }
+    }
+  }
+
+  // Descripción de las cuatro semanas (obligatoria en un mesociclo).
+  if (esMesociclo) {
+    if (!Array.isArray(propuesta.semanas) || propuesta.semanas.length !== 4) {
+      return {
+        ok: false,
+        error: 'Un mesociclo necesita la descripción de las 4 semanas (objetivo y enfoque).',
+        avisos,
+      }
+    }
+    const sinEnfoque = propuesta.semanas.filter(s => !nombreValido(s?.objetivo))
+    if (sinEnfoque.length) {
+      return { ok: false, error: 'Cada semana del mesociclo necesita un objetivo.', avisos }
+    }
+  }
+
+  // Compatibilidad con el calendario ya registrado (no duplicar actividades).
+  const ocupadas = new Set(
+    (datos.calendario || [])
+      .filter(e => e.estado !== 'Cancelada')
+      .map(e => `${e.fecha}|${(e.titulo || '').trim().toLowerCase()}`),
+  )
+  const choques = sesiones.filter(s =>
+    ocupadas.has(`${s.fecha}|${(s.nombre || '').trim().toLowerCase()}`),
+  )
+  if (choques.length) {
+    avisos.push(
+      `${choques.length} sesión(es) coinciden con actividades ya registradas el mismo día; al aprobarlas se conservarán ambas.`,
+    )
+  }
+
+  // Carga semanal estimada (solo como aviso, nunca se inventa intensidad).
+  const rpeAlto = sesiones.filter(s => Number(s.rpe) >= 9).length
+  if (rpeAlto >= 3) {
+    avisos.push(
+      `${rpeAlto} sesiones con RPE 9 o más: revisa la recuperación antes de aprobar.`,
+    )
+  }
+
+  const resumen = {
+    inicio: inicioBloque,
+    fin: finBloque,
+    sesiones: sesiones.length,
+    porSemana: [1, 2, 3, 4].map(n => porSemana.get(n) || 0),
+  }
+  if (esBloque) {
+    avisos.push(
+      `Plan revisado: ${resumen.sesiones} sesiones del ${resumen.inicio} al ${resumen.fin} ` +
+        `(por semana: ${resumen.porSemana.join(' · ')}).`,
+    )
+  }
+
+  return { ok: true, avisos, resumen }
 }
 
 /** Guarda una propuesta como pendiente (nunca aprobada automáticamente). */

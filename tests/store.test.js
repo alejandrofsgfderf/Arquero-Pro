@@ -170,3 +170,37 @@ describe('almacenamiento central', () => {
     }
   })
 })
+
+describe('compatibilidad con datos anteriores', () => {
+  it('un perfil guardado sin los campos nuevos sigue cargando sin perder datos', async () => {
+    const { CLAVE_V2 } = await import('../src/store.js')
+    localStorage.clear()
+    __reiniciarCache()
+    const previo = {
+      version: 2,
+      perfil: { nombre: 'Alejandro', posicion: 'Arquero', objetivos: 'potencia' },
+      calendario: [
+        { id: 'a', fecha: '2026-12-01', tipo: 'Fútbol', titulo: 'Entreno', duracion: 90, rpe: 7, estado: 'Realizada' },
+      ],
+      gimnasio: [],
+      futbol: [],
+      propuestas: [],
+      plan: { inicio: '2026-12-01', etapa: 'Base', objetivoGeneral: 'x', semanas: [] },
+      chat: [],
+      biblioteca: [],
+      ajustes: { proxyUrl: '', modelo: 'gemini-2.0-flash' },
+    }
+    localStorage.setItem(CLAVE_V2, JSON.stringify(previo))
+    __reiniciarCache()
+    const datos = cargarDatos()
+    // Nada se pierde
+    expect(datos.perfil.nombre).toBe('Alejandro')
+    expect(datos.calendario).toHaveLength(1)
+    expect(datos.plan.etapa).toBe('Base')
+    expect(datos.propuestas).toEqual([])
+    // Los campos nuevos existen vacíos, no inventados
+    expect(datos.perfil.antecedentes).toBe('')
+    expect(datos.perfil.toleranciaHombro).toBe('')
+    expect(datos.perfil.restriccionesMedicas).toBe('')
+  })
+})

@@ -205,7 +205,13 @@ describe('flujo de aprobación', () => {
       etapa: 'Pretemporada',
       objetivoGeneral: 'Potencia de salto',
       semanas: [1, 2, 3, 4].map(n => ({ n, objetivo: `Semana ${n}`, enfoque: 'Desarrollo' })),
-      sesiones: [sesionValida('2027-01-05')],
+      // Un mesociclo real cubre las cuatro semanas (regla añadida en esta iteración).
+      sesiones: [
+        sesionValida('2027-01-05'),
+        sesionValida('2027-01-12'),
+        sesionValida('2027-01-19'),
+        sesionValida('2027-01-26'),
+      ],
     }
     const p = guardarPropuesta(propuesta, datos)
     cambiarEstadoPropuesta(p.id, 'aprobada')
