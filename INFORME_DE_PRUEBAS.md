@@ -12,7 +12,7 @@
 |---|---|
 | `npm install` | ✅ 128 paquetes instalados |
 | `npm run lint` (oxlint, 27 archivos) | ✅ **0 errores, 0 avisos** |
-| `npm test` (Vitest) | ✅ **77/77 pruebas en 6 archivos** |
+| `npm test` (Vitest) | ✅ **80/80 pruebas en 6 archivos** |
 | `npm run build` (Vite) | ✅ compilación limpia · `dist/` 349 KB JS + 16 KB CSS (gzip 105 KB + 4 KB) |
 | `npm run preview` + verificación HTTP | ✅ `index.html` 200 · JS 200 · CSS 200 · foto 200 · rutas relativas (`./assets`) |
 
@@ -42,7 +42,7 @@ Duración total de la suite: ≈ 7 s.
 
 ---
 
-## 3. Detalle de las 77 pruebas
+## 3. Detalle de las 80 pruebas
 
 ### `tests/store.test.js` (9)
 Creación de estado · migración v1→v2 sin pérdidas (perfil, calendario, gimnasio, registros sueltos, propuestas) · suscriptores · error claro de cuota · exportación v2 · rechazo de respaldos ajenos/corruptos · importación v2 · **importación del formato v1 original** · colecciones completas.
@@ -61,7 +61,7 @@ para Gemini (fuentes + fragmentos + regla anti-citas) · importar/eliminar
 documentos del usuario · bloqueo de borrado de documentos del repositorio ·
 rechazo de archivos demasiado cortos.
 
-### `tests/secrets.test.js` (16)
+### `tests/secrets.test.js` (19)
 Cifrado/descifrado de la clave con contraseña maestra · rechazo de contraseña
 equivocada · exigencia de 6 caracteres · **la clave nunca aparece en claro en
 localStorage/sessionStorage** · guardado por pestaña opcional · bloqueo/borrado
@@ -71,7 +71,9 @@ sin clave en la URL) · rechazo 403 con mensaje claro · generación de contenid
 (mapeo de roles, systemInstruction) · error honesto sin canal · **respaldo del
 proxy a la clave directa** · **modelo retirado por Google: se detecta y se
 reintenta con el modelo vigente** · elección del flash más reciente entre los
-modelos que admiten `generateContent`.
+modelos que admiten `generateContent` · **propuestas largas: pide JSON estricto con
+8 192 tokens de salida y, si aun así se corta, reintenta una vez con instrucciones
+de brevedad** (antes el JSON llegaba incompleto).
 
 ### `tests/app.test.jsx` (18)
 Portada e identidad · navegación de las 12 secciones · perfil · calendario (alta + validación RPE) · fútbol · gimnasio · plan · estados vacíos · entrenador IA (conexión obligatoria + borrador local etiquetado) · chat sin conexión · **flujo completo propuesta → aprobación → calendario** · exportación de respaldo · importación inválida sin daños · biblioteca · cuadrícula y filtros · persistencia inicial · **pestaña Conexión con canal de clave directa cifrada**.

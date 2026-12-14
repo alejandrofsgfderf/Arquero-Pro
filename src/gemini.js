@@ -30,6 +30,10 @@ export const MODELOS_SUGERIDOS = [
 
 const URL_DIRECTA = 'https://generativelanguage.googleapis.com/v1beta'
 
+// Las propuestas son JSON extensos (hasta 28 sesiones con ejercicios): con el
+// límite antiguo de 1024 la respuesta se cortaba y el JSON llegaba incompleto.
+const MAX_TOKENS_RESPUESTA = 8192
+
 /** ¿El error de Google dice que el modelo ya no existe / no está disponible? */
 const esModeloRetirado = (mensaje) =>
   /no longer available|not found|is not supported|does not exist|unsupported model/i.test(
@@ -105,7 +109,15 @@ export async function listarModelosDirectos(clave) {
     .filter(n => n.includes('gemini') && !n.includes('embedding'))
 }
 
-async function pedirAlModeloDirecto({ clave, modelo, system, messages, timeoutMs }) {
+async function pedirAlModeloDirecto({
+  clave,
+  modelo,
+  system,
+  messages,
+  timeoutMs,
+  json = false,
+  maxTokens = MAX_TOKENS_RESPUESTA,
+}) {
   const control = new AbortController()
   const temporizador = setTimeout(() => control.abort(), timeoutMs)
   try {
@@ -120,7 +132,11 @@ async function pedirAlModeloDirecto({ clave, modelo, system, messages, timeoutMs
             parts: [{ text: String(m.content ?? m.texto ?? '') }],
           })),
           ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-          generationConfig: { temperature: 0.8, maxOutputTokens: 1024 },
+          generationConfig: {
+            temperature: json ? 0.5 : 0.8,
+            maxOutputTokens: maxTokens,
+            ...(json ? { responseMimeType: 'application/json' } : {}),
+          },
         }),
         signal: control.signal,
       },
@@ -141,10 +157,18 @@ async function pedirAlModeloDirecto({ clave, modelo, system, messages, timeoutMs
       }
       throw new Error(`El servicio de IA respondió con error: ${detalle}`)
     }
-    const partes = datos?.candidates?.[0]?.content?.parts || []
+    const candidato = datos?.candidates?.[0]
+    const partes = candidato?.content?.parts || []
     const reply = partes.map(p => p.text || '').join('').trim()
+    const motivoFin = candidato?.finishReason
     if (!reply) {
       throw new Error('Gemini respondió vacío (posible filtro de seguridad o límite de uso).')
+    }
+    // Respuesta cortada por el límite de tokens: se marca para reintentar.
+    if (motivoFin === 'MAX_TOKENS') {
+      const error = new Error('La respuesta de Gemini se cortó por longitud.')
+      error.codigo = 'TRUNCADA'
+      throw error
     }
     return reply
   } catch (error) {
@@ -221,7 +245,9 @@ export async function consultarGemini({
   modelo,
   system,
   messages,
-  timeoutMs = 60000,
+  timeoutMs = 90000,
+  json = false,
+  maxTokens = MAX_TOKENS_RESPUESTA,
 } = {}) {
   if (urlProxyValida(proxyUrl)) {
     try {
@@ -239,6 +265,8 @@ export async function consultarGemini({
         system,
         messages,
         timeoutMs,
+        json,
+        maxTokens,
       })
     } catch (error) {
       // Google retiró el modelo configurado: se busca uno vigente y se reintenta.
@@ -255,6 +283,8 @@ export async function consultarGemini({
         system,
         messages,
         timeoutMs,
+        json,
+        maxTokens,
       })
     }
   }
@@ -482,14 +512,45 @@ export async function generarPropuesta({ proxyUrl, claveDirecta, modelo, datos, 
     'Recuerda: sin pesos inventados, justifica las cargas, aplica progresión y descarga.',
   ].join('\n')
 
-  const respuesta = await consultarGemini({
-    proxyUrl,
-    claveDirecta,
-    modelo,
-    system: sistema,
-    messages: [{ role: 'user', content: user }],
-  })
-  return extraerJSON(respuesta)
+  const pedir = (maxTokens, extra = '') =>
+    consultarGemini({
+      proxyUrl,
+      claveDirecta,
+      modelo,
+      system: sistema,
+      messages: [{ role: 'user', content: user + extra }],
+      json: true,
+      maxTokens,
+      timeoutMs: 120000,
+    })
+
+  const avisoCorta =
+    '\nIMPORTANTE: responde con un JSON COMPLETO y válido. Máximo 6 sesiones y máximo 6 ejercicios por sesión; textos breves.'
+  const avisoTruncada = () =>
+    new Error(
+      'La IA no terminó la propuesta (respuesta demasiado larga). Vuelve a intentarlo en unos segundos.',
+    )
+
+  let respuesta
+  try {
+    respuesta = await pedir(MAX_TOKENS_RESPUESTA)
+  } catch (error) {
+    // Si el JSON se truncó, segundo intento pidiendo una propuesta más corta.
+    const truncada = error.codigo === 'TRUNCADA' || /JSON incompleto/i.test(error.message)
+    if (!truncada) throw error
+    try {
+      respuesta = await pedir(MAX_TOKENS_RESPUESTA, avisoCorta)
+    } catch (segundo) {
+      if (segundo.codigo === 'TRUNCADA') throw avisoTruncada()
+      throw segundo
+    }
+  }
+  try {
+    return extraerJSON(respuesta)
+  } catch (error) {
+    if (!/incompleto/i.test(error.message)) throw error
+    throw avisoTruncada()
+  }
 }
 
 /** Conversación libre con el entrenador. */
