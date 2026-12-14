@@ -45,7 +45,7 @@ para exportar un archivo JSON y llevarlo a otro equipo. No hay nube en esta vers
 ```bash
 npm install
 npm run dev      # desarrollo
-npm test         # 106 pruebas (vitest + testing-library)
+npm test         # 112 pruebas (vitest + testing-library)
 npm run build    # compila a dist/
 npm run lint     # oxlint
 npm run preview  # sirve dist/ en http://localhost:4173
@@ -127,7 +127,7 @@ Guardar. Si hay URL válida se usa el proxy primero; si falla, se usa la clave
 directa como respaldo. Detalles: [`serverless/README.md`](serverless/README.md).
 
 **Estado:** el frontend está implementado y probado (cifrado local, validación,
-errores de red, estados de carga, generación y aprobación de propuestas; 106
+errores de red, estados de carga, generación y aprobación de propuestas; 112
 pruebas automatizadas). La conexión real con Gemini **no pudo probarse en este
 entorno** porque la red del entorno no alcanza a Google: verifícala en la app
 con el botón *Probar conexión*. Mientras no haya canal, el entrenador funciona
@@ -208,3 +208,14 @@ Ahora (1) la solicitud distingue rutina y mesociclo, (2) los defectos pequeños
 **reparan automáticamente** antes de validar, (3) si Gemini se queda sin
 espacio se reintenta con menos salida y textos breves, y (4) si aun así queda un
 detalle, **la propuesta se muestra para revisarla** en lugar de perderla.
+
+**Cuota gratuita de Gemini.** El plan gratuito limita las peticiones por día
+(por ejemplo 20/día para un modelo flash). La app ahora:
+1. explica el error **en español** y dice cuándo se libera la cuota, sin culpar a la clave;
+2. intenta **otro modelo** de tu lista, porque cada uno tiene su propio límite;
+3. muestra en «Conexión» la cuota real y cuántas peticiones quedan hoy (si Google la informa);
+4. recuerda que el **borrador local** funciona sin cuota, sin claves y sin internet.
+
+**¿Y usar la IA de Arena?** No es posible: Arena no expone su modelo como API y
+no hay conector disponible para esta app. Cualquier botón que lo aparentara sería
+una simulación, y aquí no se simula nada.

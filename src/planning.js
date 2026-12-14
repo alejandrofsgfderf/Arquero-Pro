@@ -548,10 +548,28 @@ export function borradorLocal(datos, opciones = {}) {
     {
       foco: 'Velocidad, estabilidad y prevención',
       ejercicios: [
-        { nombre: 'Escalera de agilidad (tecnica)', objetivo: 'Velocidad', series: 4, repeticiones: 6, descanso: 60 },
+        { nombre: 'Escalera de agilidad (técnica)', objetivo: 'Velocidad', series: 4, repeticiones: 6, descanso: 60 },
         { nombre: 'Zancada caminando con mancuernas', objetivo: 'Fuerza', series: 3, repeticiones: 10, descanso: 90 },
         { nombre: 'Elevación de escápulas', objetivo: 'Estabilidad', series: 3, repeticiones: 12, descanso: 60 },
         { nombre: 'Puente de glúteos', objetivo: 'Fuerza', series: 3, repeticiones: 15, descanso: 60 },
+      ],
+    },
+    {
+      foco: 'Tronco y core (sin impacto)',
+      ejercicios: [
+        { nombre: 'Plancha lateral', objetivo: 'Estabilidad', series: 3, segundos: 30, descanso: 45 },
+        { nombre: 'Dead bug', objetivo: 'Estabilidad', series: 3, repeticiones: 10, descanso: 45 },
+        { nombre: 'Pallof press con banda', objetivo: 'Estabilidad', series: 3, repeticiones: 12, descanso: 60 },
+        { nombre: 'Hipopresivos', objetivo: 'Estabilidad', series: 3, segundos: 20, descanso: 45 },
+      ],
+    },
+    {
+      foco: 'Estabilidad escapular y hombro (tolerancia)',
+      ejercicios: [
+        { nombre: 'Remo con banda', objetivo: 'Estabilidad', series: 3, repeticiones: 12, descanso: 60 },
+        { nombre: 'Rotación externa con banda', objetivo: 'Estabilidad', series: 3, repeticiones: 15, descanso: 45 },
+        { nombre: 'Face pull ligero', objetivo: 'Estabilidad', series: 3, repeticiones: 12, descanso: 60 },
+        { nombre: 'Movilidad de hombro (sin carga)', objetivo: 'Movilidad', series: 2, segundos: 40, descanso: 30 },
       ],
     },
   ]
@@ -581,8 +599,9 @@ export function borradorLocal(datos, opciones = {}) {
     }
   })
 
+  const esMesociclo = opciones.tipo !== 'rutina_gimnasio'
   return {
-    tipo: 'rutina_gimnasio',
+    tipo: esMesociclo ? 'mesociclo' : 'rutina_gimnasio',
     nombre: `Borrador local · ${etapa} · 4 semanas`,
     inicio,
     etapa,

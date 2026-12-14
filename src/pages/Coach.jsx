@@ -14,6 +14,7 @@ import {
   listarModelos,
   listarModelosDirectos,
   listarModelosCompletos,
+  consultarCuota,
   elegirModeloDisponible,
   MODELO_POR_DEFECTO,
   generarPropuesta,
@@ -36,6 +37,7 @@ export default function Coach() {
   const [proxyUrl, setProxyUrl] = useState(datos.ajustes?.proxyUrl || '')
   const [modelo, setModelo] = useState(datos.ajustes?.modelo || MODELOS_SUGERIDOS[0])
   const [modelosRemotos, setModelosRemotos] = useState(null)
+  const [cuota, setCuota] = useState(null)
   const [estado, setEstado] = useState({ tipo: '', texto: '' })
   const [procesando, setProcesando] = useState(false)
 
@@ -136,9 +138,17 @@ export default function Coach() {
     try {
       const modelos = await listarModelosDirectos(clave)
       setModelosRemotos(modelos)
+      const datosCuota = await consultarCuota(clave, modelo)
+      setCuota(datosCuota)
       setEstado({
         tipo: 'exito',
-        texto: `Conexión directa verificada con Google. Modelos disponibles: ${modelos.length}`,
+        texto:
+          `Conexión directa verificada con Google. Modelos disponibles: ${modelos.length}` +
+          (datosCuota?.restantesDia != null
+            ? `. Peticiones gratuitas restantes hoy: ${datosCuota.restantesDia}` +
+              (datosCuota.porDia ? ` de ${datosCuota.porDia}` : '') +
+              '.'
+            : '.'),
       })
     } catch (error) {
       setEstado({ tipo: 'peligro', texto: error.message })
@@ -343,7 +353,10 @@ export default function Coach() {
           'Queda PENDIENTE hasta que la apruebes.',
       })
     } catch (error) {
-      setEstado({ tipo: 'peligro', texto: error.message })
+      setEstado({
+        tipo: /cuota/i.test(error.message) ? 'aviso' : 'peligro',
+        texto: error.message,
+      })
     } finally {
       setProcesando(false)
     }
@@ -359,9 +372,10 @@ export default function Coach() {
       return
     }
     const b = borradorLocal(datos, {
-      inicio: hoy(),
+      inicio: datos.plan?.inicio || hoy(),
       sesionesGimnasio: sesionesSemana,
       objetivo,
+      tipo: tipoPropuesta,
     })
     const validacion = validarPropuesta(b, datos)
     if (!validacion.ok) {
@@ -531,6 +545,18 @@ export default function Coach() {
                       : 'Pulsa «Probar conexión» para leer la lista real de tu cuenta.'
                   }
                 />
+                {cuota && (
+                  <div className="aviso info" style={{ marginBottom: 12 }}>
+                    <span aria-hidden="true">ℹ</span>
+                    <div>
+                      Cuota gratuita de <strong>{cuota.modelo}</strong>:{' '}
+                      {cuota.porDia != null ? `${cuota.porDia} peticiones/día` : 'sin dato diario'}
+                      {cuota.porMinuto != null ? ` · ${cuota.porMinuto}/minuto` : ''}
+                      {cuota.restantesDia != null ? ` · hoy quedan ${cuota.restantesDia}` : ''}.
+                      {' '}Si se agota, usa el borrador local o cambia de modelo.
+                    </div>
+                  </div>
+                )}
                 <div className="btn-grupo" style={{ marginBottom: 24 }}>
                   <Boton onClick={probarConexion} disabled={procesando}>
                     Probar conexión con Google
