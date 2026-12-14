@@ -8,6 +8,7 @@ import {
   validarPropuesta,
   repararPropuesta,
   guardarPropuesta,
+  borradorLocal,
 } from '../src/planning.js'
 import { cargarDatos, __reiniciarCache } from '../src/store.js'
 import {
@@ -15,6 +16,8 @@ import {
   promptSistema,
   repartirDias,
   generarPropuesta,
+  consultarGemini,
+  consultarCuota,
 } from '../src/gemini.js'
 
 const ejercicio = (nombre, extra = {}) => ({
@@ -397,5 +400,136 @@ describe('flujo real del usuario: rutina con 4 sesiones y objetivo largo', () =>
     expect(texto).not.toMatch(/sesiones en total\)/)
     expect(texto).toMatch(/RUTINA DE GIMNASIO/)
     expect(texto).toMatch(/entre 3 y 8 sesiones/i)
+  })
+})
+
+describe('cuota gratuita de Gemini agotada', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const errorCuota = {
+    ok: false,
+    status: 429,
+    text: async () =>
+      JSON.stringify({
+        error: {
+          message:
+            'You exceeded your current quota. Quota exceeded for metric: generate_content_free_tier_requests, limit: 20, model: gemini-3.8-flash. Please retry in 5h4m42s.',
+        },
+      }),
+  }
+
+  const respuestaBuena = {
+    ok: true,
+    status: 200,
+    text: async () =>
+      JSON.stringify({ candidates: [{ content: { parts: [{ text: 'hola' }] }, finishReason: 'STOP' }] }),
+  }
+
+  it('explica en español qué pasó y cuándo se libera, sin inventar nada', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(errorCuota))
+    await expect(
+      consultarGemini({
+        claveDirecta: 'clave-x',
+        modelo: 'gemini-3.8-flash',
+        messages: [{ role: 'user', content: 'hola' }],
+      }),
+    ).rejects.toThrow(/cuota gratuita de Gemini/i)
+    await expect(
+      consultarGemini({
+        claveDirecta: 'clave-x',
+        modelo: 'gemini-3.8-flash',
+        messages: [{ role: 'user', content: 'hola' }],
+      }),
+    ).rejects.toThrow(/se libera en 5h4m42s/)
+  })
+
+  it('si otro modelo tiene cuota, se usa automáticamente', async () => {
+    const lista = {
+      ok: true,
+      status: 200,
+      text: async () => '{}',
+      json: async () => ({
+        models: [
+          { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-3.6-flash', supportedGenerationMethods: ['generateContent'] },
+        ],
+      }),
+    }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errorCuota) // modelo principal sin cuota
+      .mockResolvedValueOnce(lista) // lista de modelos
+      .mockResolvedValueOnce(respuestaBuena) // el alternativo responde
+    vi.stubGlobal('fetch', fetchMock)
+    const r = await consultarGemini({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-3.8-flash',
+      messages: [{ role: 'user', content: 'hola' }],
+    })
+    expect(r).toBe('hola')
+    expect(fetchMock.mock.calls[2][0]).toContain('/models/gemini-3.6-flash:generateContent')
+  })
+})
+
+describe('borrador local mejorado (funciona sin cuota)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    __reiniciarCache()
+    cargarDatos()
+  })
+
+  it('incluye tronco/core y estabilidad escapular, sin pesos y sin duplicados', () => {
+    const b = borradorLocal(cargarDatos(), { inicio: '2027-03-01', sesionesGimnasio: 4, tipo: 'mesociclo' })
+    const nombres = b.sesiones.flatMap(s => s.ejercicios.map(e => e.nombre))
+    expect(nombres.some(n => /plancha lateral|dead bug|pallof/i.test(n))).toBe(true)
+    expect(nombres.some(n => /remo con banda|rotación externa/i.test(n))).toBe(true)
+    expect(b.sesiones.every(s => s.ejercicios.every(e => e.pesoKg === null))).toBe(true)
+    expect(validarPropuesta(b, cargarDatos()).ok).toBe(true)
+  })
+
+  it('respeta la cobertura de las 4 semanas del mesociclo', () => {
+    const b = borradorLocal(cargarDatos(), { inicio: '2027-03-01', sesionesGimnasio: 3, tipo: 'mesociclo' })
+    const semanas = new Set(b.sesiones.map(s => semanaDeFecha(b.inicio, s.fecha)))
+    expect([...semanas].sort()).toEqual([1, 2, 3, 4])
+  })
+})
+
+describe('lectura de la cuota gratuita', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('informa las peticiones por día y las restantes si Google las envía', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => '{}',
+        headers: {
+          get: k =>
+            ({
+              'x-ratelimit-limit-requests-per-day': '20',
+              'x-ratelimit-limit-requests-per-minute': '5',
+              'x-ratelimit-remaining-requests-per-day': '3',
+              'x-ratelimit-remaining-requests-per-minute': '2',
+            })[k] ?? null,
+        },
+      }),
+    )
+    const c = await consultarCuota('clave-x', 'gemini-3.8-flash')
+    expect(c).toEqual({
+      porDia: 20,
+      porMinuto: 5,
+      restantesDia: 3,
+      restantesMinuto: 2,
+      modelo: 'gemini-3.8-flash',
+    })
+  })
+
+  it('devuelve null si Google no informa la cuota (no se inventa)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: true, status: 200, headers: { get: () => null } }),
+    )
+    expect(await consultarCuota('clave-x')).toBeNull()
   })
 })

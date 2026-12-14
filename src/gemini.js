@@ -85,6 +85,19 @@ const urlProxyValida = (u) => Boolean(u && /^https?:\/\//i.test(u))
 
 const fechaValida = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '')
 
+/** Error de cuota agotada, redactado para el usuario (no es un fallo de la clave). */
+function errorDeCuota(detalle) {
+  const espera = (String(detalle || '').match(/retry in ([^.,)]+)/i) || [])[1]
+  const error = new Error(
+    'Se agotó la cuota gratuita de Gemini' +
+      (espera ? ` (se libera en ${espera.trim()})` : '') +
+      '. Mientras tanto puedes usar el botón «Generar borrador local (sin IA)», elegir otro modelo en «Conexión» ' +
+      'o usar una clave con facturación. No se ha inventado ninguna propuesta.',
+  )
+  error.codigo = 'CUOTA'
+  return error
+}
+
 /** Suma días a una fecha ISO sin desfases de zona horaria. */
 function sumarDias(fechaISO, dias) {
   const d = new Date(`${fechaISO}T12:00:00`)
@@ -127,6 +140,10 @@ export async function listarModelosCompletos(clave) {
     headers: encabezadosDirectos(clave),
   })
   if (!r.ok) {
+    const cuerpoTexto = await r.text().catch(() => '')
+    if (r.status === 429 || /quota|rate limit|exceeded/i.test(cuerpoTexto)) {
+      throw errorDeCuota(cuerpoTexto)
+    }
     throw new Error(
       `Gemini rechazó la clave (${r.status}). Revisa que la clave sea válida y esté activa en AI Studio.`,
     )
@@ -192,6 +209,10 @@ async function pedirAlModeloDirecto({
         throw new Error(
           `Gemini rechazó la solicitud (${respuesta.status}). Suele ser una clave inválida o un modelo no disponible. ${detalle}`,
         )
+      }
+      // Cuota agotada: se distingue para poder reintentar con otro modelo.
+      if (respuesta.status === 429 || /quota|rate limit|exceeded/i.test(detalle)) {
+        throw errorDeCuota(detalle)
       }
       throw new Error(`El servicio de IA respondió con error: ${detalle}`)
     }
@@ -307,6 +328,31 @@ export async function consultarGemini({
         maxTokens,
       })
     } catch (error) {
+      // Cuota agotada en este modelo: se prueba otro modelo (cada uno tiene
+      // su propio límite diario en el plan gratuito).
+      if (error.codigo === 'CUOTA' && !error.alListar) {
+        const completos = await listarModelosCompletos(claveDirecta)
+        const alternos = completos
+          .map(m => (m.name || '').replace(/^models\//, ''))
+          .filter(n => n.includes('gemini') && n !== modelo && !/embedding|image|tts|live/i.test(n))
+          .slice(0, 3)
+        for (const alterno of alternos) {
+          try {
+            return await pedirAlModeloDirecto({
+              clave: claveDirecta,
+              modelo: alterno,
+              system,
+              messages,
+              timeoutMs,
+              json,
+              maxTokens,
+            })
+          } catch (segundo) {
+            if (segundo.codigo !== 'CUOTA') throw segundo
+          }
+        }
+        throw error
+      }
       // Google retiró el modelo configurado: se busca uno vigente y se reintenta.
       if (!esModeloRetirado(error.message)) throw error
       const disponibles = await listarModelosCompletos(claveDirecta)
@@ -332,6 +378,38 @@ export async function consultarGemini({
   throw new Error(
     'Sin conexión a IA: guarda tu clave de Gemini en «Conexión» o configura la URL del proxy.',
   )
+}
+
+/**
+ * Lee la cuota gratuita real de la clave: peticiones por minuto y por día.
+ * Devuelve null si Google no informa esos datos (no se inventa nada).
+ */
+export async function consultarCuota(clave, modelo = MODELO_POR_DEFECTO) {
+  if (!clave) return null
+  try {
+    const r = await fetch(`${URL_DIRECTA}/models/${modelo}?fields=name`, {
+      method: 'POST',
+      headers: encabezadosDirectos(clave),
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: 'hola' }] }],
+        generationConfig: { maxOutputTokens: 1 },
+      }),
+    })
+    const rpm = r.headers.get('x-ratelimit-limit-requests-per-minute')
+    const rpd = r.headers.get('x-ratelimit-limit-requests-per-day')
+    const quedaMin = r.headers.get('x-ratelimit-remaining-requests-per-minute')
+    const quedaDia = r.headers.get('x-ratelimit-remaining-requests-per-day')
+    if (!rpm && !rpd) return null
+    return {
+      porMinuto: rpm ? Number(rpm) : null,
+      porDia: rpd ? Number(rpd) : null,
+      restantesMinuto: quedaMin != null ? Number(quedaMin) : null,
+      restantesDia: quedaDia != null ? Number(quedaDia) : null,
+      modelo,
+    }
+  } catch {
+    return null
+  }
 }
 
 /** Consulta opcional de modelos disponibles en el proxy. */

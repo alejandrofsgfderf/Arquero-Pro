@@ -144,7 +144,12 @@ describe('canal directo de Gemini', () => {
   it('informa claramente cuando Google rechaza la clave', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue({ ok: false, status: 403, json: async () => ({}) }),
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 403,
+        json: async () => ({}),
+        text: async () => '{"error":{"message":"API key not valid"}}',
+      }),
     )
     await expect(listarModelosDirectos('clave-mala')).rejects.toThrow(/rechazó la clave \(403\)/)
   })
