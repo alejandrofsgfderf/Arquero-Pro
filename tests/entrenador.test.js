@@ -1,0 +1,237 @@
+// Pruebas de la iteración "optimización del entrenador inteligente":
+// planificación de 4 semanas, validación estricta, seguridad física y
+// contexto deportivo real enviado a la IA.
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest'
+import {
+  sumarDias,
+  semanaDeFecha,
+  validarPropuesta,
+  guardarPropuesta,
+} from '../src/planning.js'
+import { cargarDatos, __reiniciarCache } from '../src/store.js'
+import {
+  construirContexto,
+  promptSistema,
+  repartirDias,
+  generarPropuesta,
+} from '../src/gemini.js'
+
+const ejercicio = (nombre, extra = {}) => ({
+  nombre,
+  objetivo: 'Fuerza',
+  series: 3,
+  repeticiones: 8,
+  pesoKg: null,
+  ...extra,
+})
+
+const sesion = (fecha, nombre, ejercicios = [ejercicio('Sentadilla')]) => ({
+  fecha,
+  tipo: 'Gimnasio',
+  nombre,
+  duracion: 60,
+  rpe: 7,
+  ejercicios,
+})
+
+/** Mesociclo válido de 4 semanas con 3 sesiones por semana (lun/mié/vie). */
+function mesocicloValido(inicio = '2027-03-01') {
+  const sesiones = []
+  for (let semana = 0; semana < 4; semana++) {
+    for (const dia of [0, 2, 4]) {
+      sesiones.push(sesion(sumarDias(inicio, semana * 7 + dia), `Sesión S${semana + 1}-${dia}`))
+    }
+  }
+  return {
+    tipo: 'mesociclo',
+    nombre: 'Mesociclo de prueba',
+    inicio,
+    etapa: 'Pretemporada',
+    objetivoGeneral: 'Potencia',
+    semanas: [1, 2, 3, 4].map(n => ({ n, objetivo: `Semana ${n}`, enfoque: 'Desarrollo' })),
+    sesiones,
+    justificacion: 'x',
+    distribucionCargas: 'x',
+    progresion: 'x',
+    descarga: 'x',
+  }
+}
+
+describe('planificación de cuatro semanas', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    __reiniciarCache()
+    cargarDatos()
+  })
+
+  it('suma días y sitúa cada fecha en su semana del bloque', () => {
+    expect(sumarDias('2027-03-01', 6)).toBe('2027-03-07')
+    expect(sumarDias('2027-12-29', 5)).toBe('2028-01-03') // cruce de año
+    expect(semanaDeFecha('2027-03-01', '2027-03-01')).toBe(1)
+    expect(semanaDeFecha('2027-03-01', '2027-03-08')).toBe(2)
+    expect(semanaDeFecha('2027-03-01', '2027-03-28')).toBe(4)
+    expect(semanaDeFecha('2027-03-01', '2027-03-29')).toBe(5) // fuera del bloque (día 28)
+    expect(semanaDeFecha('2027-03-01', '2027-04-05')).toBe(6)
+    expect(semanaDeFecha('2027-03-01', '2027-02-20')).toBeNull()
+  })
+
+  it('acepta un mesociclo completo de 4 semanas', () => {
+    const r = validarPropuesta(mesocicloValido(), cargarDatos())
+    expect(r.ok).toBe(true)
+    expect(r.resumen.porSemana).toEqual([3, 3, 3, 3])
+    expect(r.avisos.some(a => a.includes('Plan revisado'))).toBe(true)
+  })
+
+  it('rechaza un mesociclo al que le falta una semana', () => {
+    const p = mesocicloValido()
+    p.sesiones = p.sesiones.filter(s => semanaDeFecha(p.inicio, s.fecha) !== 3)
+    const r = validarPropuesta(p, cargarDatos())
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/Faltan sesiones en la semana 3/)
+  })
+
+  it('rechaza un mesociclo sin la descripción de las 4 semanas', () => {
+    const p = mesocicloValido()
+    p.semanas = p.semanas.slice(0, 2)
+    const r = validarPropuesta(p, cargarDatos())
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/4 semanas/)
+  })
+
+  it('rechaza sesiones fuera del bloque de 4 semanas', () => {
+    const p = mesocicloValido()
+    p.sesiones.push(sesion(sumarDias(p.inicio, 40), 'Sesión tardía'))
+    const r = validarPropuesta(p, cargarDatos())
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/fuera del bloque/)
+  })
+
+  it('rechaza sesiones duplicadas (misma fecha y nombre)', () => {
+    const p = mesocicloValido()
+    p.sesiones.push({ ...p.sesiones[0] })
+    const r = validarPropuesta(p, cargarDatos())
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/duplicadas/)
+  })
+
+  it('rechaza más de 6 sesiones en una misma semana', () => {
+    const p = mesocicloValido()
+    for (const dia of [1, 3, 5, 6]) {
+      p.sesiones.push(sesion(sumarDias(p.inicio, dia), `Extra-${dia}`))
+    }
+    const r = validarPropuesta(p, cargarDatos())
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/demasiadas/)
+  })
+
+  it('rechaza un ejercicio con repeticiones y segundos a la vez', () => {
+    const p = mesocicloValido()
+    p.sesiones[0].ejercicios[0] = { ...p.sesiones[0].ejercicios[0], segundos: 30 }
+    const r = validarPropuesta(p, cargarDatos())
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/repeticiones y segundos/)
+  })
+
+  it('no guarda propuestas inválidas', () => {
+    const p = mesocicloValido()
+    p.sesiones = []
+    expect(() => guardarPropuesta(p, cargarDatos())).toThrow()
+  })
+
+  it('avisa de coincidencias con el calendario y de RPE muy alto', () => {
+    const datos = cargarDatos()
+    const p = mesocicloValido()
+    datos.calendario = [
+      { id: 'c1', fecha: p.sesiones[0].fecha, tipo: 'Gimnasio', titulo: p.sesiones[0].nombre, estado: 'Programada' },
+    ]
+    p.sesiones.slice(0, 3).forEach(s => (s.rpe = 9))
+    const r = validarPropuesta(p, datos)
+    expect(r.ok).toBe(true)
+    expect(r.avisos.some(a => a.includes('ya registradas'))).toBe(true)
+    expect(r.avisos.some(a => a.includes('RPE 9'))).toBe(true)
+  })
+})
+
+describe('seguridad física y contexto enviado a la IA', () => {
+  it('el prompt exige comprobar el hombro antes de cargas exigentes', () => {
+    const texto = promptSistema({ perfil: {} }, 0)
+    expect(texto).toMatch(/clavícula/)
+    expect(texto).toMatch(/tolerancia y movilidad/)
+    expect(texto).toMatch(/no asumas dolor/i)
+  })
+
+  it('el contexto incluye carga semanal, ACWR y datos declarados', () => {
+    const datos = cargarDatos()
+    const conDatos = {
+      ...datos,
+      perfil: { ...datos.perfil, antecedentes: 'fractura de clavícula con placa', toleranciaHombro: 'sin dolor', disponibilidad: '4 días' },
+      calendario: [
+        { id: '1', fecha: '2026-12-10', tipo: 'Gimnasio', titulo: 'Fuerza', duracion: 60, rpe: 7, estado: 'Realizada' },
+      ],
+    }
+    const texto = construirContexto(conDatos)
+    expect(texto).toMatch(/ANÁLISIS DE CARGA Y RECUPERACIÓN/)
+    expect(texto).toMatch(/puntos de carga/)
+    expect(texto).toMatch(/ACWR/)
+    expect(texto).toMatch(/fractura de clavícula con placa/)
+    expect(texto).toMatch(/Tolerancia actual de hombro: sin dolor/)
+  })
+
+  it('reparte las sesiones en días separados', () => {
+    expect(repartirDias(3)).toEqual([0, 2, 4])
+    expect(repartirDias(4)).toEqual([0, 1, 3, 5])
+    expect(new Set(repartirDias(5)).size).toBe(5)
+  })
+})
+
+describe('generación con la IA: fechas y corrección', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const respuesta = objeto => ({
+    ok: true,
+    status: 200,
+    text: async () =>
+      JSON.stringify({
+        candidates: [
+          { content: { parts: [{ text: JSON.stringify(objeto) }] }, finishReason: 'STOP' },
+        ],
+      }),
+  })
+
+  it('pide las 4 semanas con fechas reales y el reparto de días', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(respuesta(mesocicloValido()))
+    vi.stubGlobal('fetch', fetchMock)
+    await generarPropuesta({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-3.8-flash',
+      datos: cargarDatos(),
+      objetivo: 'potencia',
+      sesionesSemana: 3,
+      tipo: 'mesociclo',
+      inicioSugerido: '2027-03-01',
+    })
+    const enviado = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const texto = enviado.contents[0].parts[0].text
+    expect(texto).toMatch(/semana 1: 2027-03-01 a 2027-03-07/)
+    expect(texto).toMatch(/semana 4: 2027-03-22 a 2027-03-28/)
+    expect(texto).toMatch(/Reparto sugerido/)
+    expect(enviado.systemInstruction.parts[0].text).toMatch(/clavícula/)
+  })
+
+  it('incluye la corrección recibida del intento anterior', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(respuesta(mesocicloValido()))
+    vi.stubGlobal('fetch', fetchMock)
+    await generarPropuesta({
+      claveDirecta: 'clave-x',
+      modelo: 'gemini-3.8-flash',
+      datos: cargarDatos(),
+      objetivo: 'x',
+      sesionesSemana: 3,
+      tipo: 'mesociclo',
+      inicioSugerido: '2027-03-01',
+      correccion: 'Faltan sesiones en la semana 3.',
+    })
+    const texto = JSON.parse(fetchMock.mock.calls[0][1].body).contents[0].parts[0].text
+    expect(texto).toMatch(/CORRECCIÓN OBLIGATORIA.*Faltan sesiones en la semana 3/)
+  })
+})

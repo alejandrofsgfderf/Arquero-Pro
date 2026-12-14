@@ -80,6 +80,33 @@ export default function Perfil() {
           placeholder="Describe molestias actuales o pasadas. Si no hay, deja el campo vacío."
           ayuda="Si hay lesiones activas, el entrenador IA no recomendará entrenar sobre ellas."
         />
+        <Campo
+          etiqueta="Antecedentes médicos"
+          filas={2}
+          ancho
+          valor={borrador.antecedentes || ''}
+          onChange={v => cambiar('antecedentes', v)}
+          placeholder="Ej.: fractura de clavícula tratada con material de osteosíntesis (año)."
+          ayuda="Datos que el entrenador IA debe conocer. No se asume dolor ni limitación actual: solo lo que declares aquí."
+        />
+        <Campo
+          etiqueta="Tolerancia actual del hombro"
+          filas={2}
+          ancho
+          valor={borrador.toleranciaHombro || ''}
+          onChange={v => cambiar('toleranciaHombro', v)}
+          placeholder="Ej.: sin dolor en press con mancuernas hasta 15 kg; molestia al elevar por encima de la cabeza."
+          ayuda="Sin este dato, el entrenador evita cargas máximas de hombro y lo marca como pendiente de comprobar."
+        />
+        <Campo
+          etiqueta="Restricciones médicas conocidas"
+          filas={2}
+          ancho
+          valor={borrador.restriccionesMedicas || ''}
+          onChange={v => cambiar('restriccionesMedicas', v)}
+          placeholder="Ej.: evitar impacto directo; autorizado a fuerza desde enero."
+          ayuda="Si no hay restricciones, escribe «ninguna conocida»."
+        />
         <div className="ancho-completo btn-grupo">
           <Boton tipo="submit" variante="primary">
             Guardar perfil
@@ -89,6 +116,30 @@ export default function Perfil() {
           </span>
         </div>
       </form>
+
+      {(() => {
+        const p = datos.perfil || {}
+        const faltan = [
+          !p.edad && 'edad',
+          !p.peso && 'peso',
+          !p.estatura && 'estatura',
+          !p.experienciaGimnasio && 'experiencia en gimnasio',
+          !p.disponibilidad && 'disponibilidad semanal',
+          !p.antecedentes && 'antecedentes médicos',
+          !p.toleranciaHombro && 'tolerancia del hombro',
+        ].filter(Boolean)
+        if (!faltan.length) return null
+        return (
+          <div className="aviso aviso mt-18">
+            <span aria-hidden="true">⚠</span>
+            <div>
+              <strong>Datos que mejoran la precisión del entrenador:</strong> {faltan.join(', ')}.
+              {' '}Mientras falten, las propuestas se marcan como provisionales y no se cargan
+              ejercicios exigentes de hombro.
+            </div>
+          </div>
+        )
+      })()}
 
       <div className="aviso info mt-18">
         <span aria-hidden="true">ℹ</span>

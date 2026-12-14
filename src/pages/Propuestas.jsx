@@ -9,7 +9,12 @@ import {
   Vacio,
   Aviso,
 } from '../ui.jsx'
-import { cambiarEstadoPropuesta, integrarPropuesta, validarPropuesta } from '../planning.js'
+import {
+  cambiarEstadoPropuesta,
+  integrarPropuesta,
+  semanaDeFecha,
+  validarPropuesta,
+} from '../planning.js'
 import { actualizarItem } from '../store.js'
 
 const FILTROS = [
@@ -235,6 +240,8 @@ function DetallePropuesta({
         </div>
       )}
 
+      <ResumenSemanal propuesta={pActual} />
+
       {pActual.avisos?.length > 0 && (
         <div className="lista mb-18">
           {pActual.avisos.map((a, i) => (
@@ -287,13 +294,24 @@ function DetallePropuesta({
                     step="0.5"
                     value={ej.pesoKg ?? ''}
                     placeholder="peso (kg)"
-                    style={{ width: 110, padding: '6px 8px', fontSize: '0.82rem' }}
+                    style={{
+                      width: 110,
+                      padding: '6px 8px',
+                      fontSize: '0.82rem',
+                      borderColor:
+                        ej.pesoKg == null ? 'rgba(255, 181, 71, 0.55)' : undefined,
+                    }}
                     onChange={e =>
                       onEditarEjercicio(pActual, i, j, {
                         pesoKg: e.target.value === '' ? null : Number(e.target.value),
                       })
                     }
                   />
+                  {ej.pesoKg == null && (
+                    <span className="texto-3 tam-85" title="Sin peso definido: lo eliges tú">
+                      pendiente
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
@@ -363,6 +381,59 @@ function DetallePropuesta({
         <Boton variante="fantasma" onClick={onCerrar}>
           Cerrar
         </Boton>
+      </div>
+    </div>
+  )
+}
+
+/** Progresión semanal del bloque: qué incluye cada semana y cuántas sesiones. */
+function ResumenSemanal({ propuesta }) {
+  const sesiones = propuesta?.datos?.sesiones || []
+  const inicio = propuesta?.datos?.inicio || sesiones[0]?.fecha
+  if (!sesiones.length || !inicio) return null
+
+  const porSemana = [1, 2, 3, 4].map(n => ({
+    n,
+    sesiones: sesiones.filter(s => semanaDeFecha(inicio, s.fecha) === n),
+    descripcion: (propuesta.datos?.semanas || []).find(w => Number(w.n) === n),
+  }))
+  const sinPeso = sesiones.reduce(
+    (total, s) => total + (s.ejercicios || []).filter(ej => ej.pesoKg == null).length,
+    0,
+  )
+  const totalEjercicios = sesiones.reduce((t, s) => t + (s.ejercicios || []).length, 0)
+
+  return (
+    <div className="mb-18">
+      <div className="tarjeta" style={{ background: 'var(--panel-3)' }}>
+        <h3 className="mb-18" style={{ fontSize: '0.95rem' }}>
+          Progresión semanal
+        </h3>
+        <div className="grid grid-4">
+          {porSemana.map(s => (
+            <div key={s.n}>
+              <div className="texto-3 tam-85">Semana {s.n}</div>
+              <div style={{ fontWeight: 700, fontSize: '1.35rem', lineHeight: 1.2 }}>
+                {s.sesiones.length}
+              </div>
+              <div className="texto-3 tam-85">sesión(es)</div>
+              {s.descripcion?.objetivo && (
+                <div className="tam-85" style={{ marginTop: 4 }}>
+                  {s.descripcion.objetivo}
+                </div>
+              )}
+              {s.descripcion?.enfoque && (
+                <div className="texto-3 tam-85">{s.descripcion.enfoque}</div>
+              )}
+            </div>
+          ))}
+        </div>
+        {totalEjercicios > 0 && (
+          <p className="texto-3 tam-85 sin-margen" style={{ marginTop: 12 }}>
+            {totalEjercicios} ejercicio(s) planificados ·{' '}
+            <strong>{sinPeso}</strong> sin peso definido (los eliges tú antes de ejecutar).
+          </p>
+        )}
       </div>
     </div>
   )

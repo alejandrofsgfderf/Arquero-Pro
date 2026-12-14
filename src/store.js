@@ -65,6 +65,11 @@ export function estadoInicial() {
       lesiones: '',
       equipamiento: '',
       disponibilidad: '',
+      // Antecedente médico estructurado (no se asume nada: lo confirma el usuario).
+      antecedentes: '',
+      toleranciaHombro: '',
+      restriccionesMedicas: '',
+      autorizacionMedica: '',
     },
     calendario: [],
     futbol: [],

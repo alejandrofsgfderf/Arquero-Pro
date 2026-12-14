@@ -16,6 +16,13 @@
 
 import { contextoDocumental } from './knowledge.js'
 import { hoy } from './store.js'
+import {
+  acwr,
+  alertasRecuperacion,
+  cargasPorSemana,
+  resumenSesiones,
+  rpePromedio,
+} from './stats.js'
 
 // Modelo por defecto: el más capaz y económico de la familia vigente.
 // Google retira modelos con el tiempo; si eso ocurre, la app se recupera
@@ -71,6 +78,33 @@ export function elegirModeloDisponible(disponibles, preferido) {
 }
 
 const urlProxyValida = (u) => Boolean(u && /^https?:\/\//i.test(u))
+
+const fechaValida = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '')
+
+/** Suma días a una fecha ISO sin desfases de zona horaria. */
+function sumarDias(fechaISO, dias) {
+  const d = new Date(`${fechaISO}T12:00:00`)
+  d.setDate(d.getDate() + dias)
+  const mes = String(d.getMonth() + 1).padStart(2, '0')
+  const dia = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${mes}-${dia}`
+}
+
+/**
+ * Reparte N sesiones semanales en días separados (0 = lunes).
+ * 3 → lunes/miércoles/viernes · 4 → lunes/martes/jueves/viernes.
+ */
+export function repartirDias(n) {
+  const planes = {
+    1: [0],
+    2: [0, 3],
+    3: [0, 2, 4],
+    4: [0, 1, 3, 5],
+    5: [0, 1, 2, 4, 5],
+    6: [0, 1, 2, 3, 4, 5],
+  }
+  return planes[n] || planes[3]
+}
 
 // ------------------------------------------------------------
 // Canal 1: modo directo (clave cifrada en el navegador)
@@ -403,6 +437,57 @@ export function construirContexto(datos) {
     partes.push('(sin mesociclo definido)')
   }
 
+  // ------------------------------------------------------------
+  // Análisis deportivo real (carga, recuperación, disponibilidad)
+  // ------------------------------------------------------------
+  partes.push('\nANÁLISIS DE CARGA Y RECUPERACIÓN')
+  try {
+    const semanas = cargasPorSemana(datos, 4)
+    if (semanas.length) {
+      partes.push(
+        ...semanas.map(
+          w =>
+            `• Semana del ${w.lunes}: ${w.carga} puntos de carga` +
+            ` (fútbol ${w.futbol} · gimnasio ${w.gimnasio} · otras ${w.otros}) · ${w.sesiones} sesión(es)`,
+        ),
+      )
+    }
+    const carga = acwr(datos)
+    partes.push(
+      carga
+        ? `ACWR estimado: ${carga.ratio} (aguda ${carga.aguda} / crónica ${carga.cronica}). Un ratio alto indica riesgo de fatiga acumulada.`
+        : 'ACWR no calculable: faltan al menos 4 semanas con registros.',
+    )
+    const rpe = rpePromedio(datos)
+    if (rpe != null) partes.push(`RPE promedio registrado: ${rpe}.`)
+    const alertas = alertasRecuperacion(datos)
+    if (alertas.length) {
+      partes.push('Alertas de recuperación:')
+      partes.push(...alertas.map(a => `• ${a.texto || a}`))
+    }
+    const ficha = resumenSesiones(datos)
+    partes.push(
+      `Historial: ${ficha.sesionesFutbol} sesión(es) de fútbol y ${ficha.sesionesGimnasio} de gimnasio registradas.`,
+    )
+  } catch {
+    partes.push('(no se pudo calcular el análisis de carga)')
+  }
+
+  // Disponibilidad y antecedentes declarados por el deportista.
+  partes.push('\nDISPONIBILIDAD Y ANTECEDENTES DECLARADOS')
+  partes.push(
+    [
+      p.disponibilidad && `Disponibilidad semanal: ${p.disponibilidad}`,
+      p.equipamiento && `Equipamiento: ${p.equipamiento}`,
+      p.antecedentes && `Antecedentes: ${p.antecedentes}`,
+      p.toleranciaHombro && `Tolerancia actual de hombro: ${p.toleranciaHombro}`,
+      p.restriccionesMedicas && `Restricciones médicas conocidas: ${p.restriccionesMedicas}`,
+      p.lesiones && `Lesiones/molestias declaradas: ${p.lesiones}`,
+    ]
+      .filter(Boolean)
+      .join('\n') || '(nada declarado: no asumas tolerancias ni limitaciones)',
+  )
+
   const pendientes = (datos.propuestas || []).filter(p => p.estado === 'pendiente')
   partes.push('\nPROPUESTAS PENDIENTES DE APROBACIÓN')
   partes.push(
@@ -436,6 +521,22 @@ export function promptSistema(datos, documentosActivos = 0) {
     documentosActivos
       ? '13. Puedes citar fragmentos documentales incluidos en el contexto; identifica el documento.'
       : '13. No cites autores: no hay documentos verificables en el contexto.',
+    '',
+    'REGLAS DE SEGURIDAD FÍSICA (obligatorias):',
+    '14. Antecedente de fractura de clavícula con material de osteosíntesis: NO asumas dolor, limitación ni contraindicación actuales, pero tampoco las descartes.',
+    '15. Antes de programar ejercicios exigentes de hombro (press militar, press banca, fondos, lanzamientos de balón medicinal, dominadas), incluye una comprobación previa de tolerancia y movilidad, y limita la carga a "la que tolere sin dolor".',
+    '16. Si el perfil no declara tolerancia ni autorización médica, trátalo como dato faltante: indícalo en las notas de la sesión y evita cargas máximas de hombro.',
+    '17. No programes dos sesiones de alta intensidad del mismo grupo muscular en días consecutivos.',
+    '18. Indica en "notas" de cada sesión el motivo del ejercicio (transferencia al arco: despegue, cambio de dirección, estabilidad escapular, tronco).',
+    '19. Evita ejercicios redundantes: no repitas el mismo patrón con nombres distintos dentro de una sesión.',
+    '',
+    'REGLAS DE ESTRUCTURA DEL BLOQUE (obligatorias):',
+    '20. Si se pide un mesociclo, entrega SIEMPRE las 4 semanas completas, con fechas reales consecutivas a partir de la fecha de inicio indicada (semana 1 = días 0–6, semana 2 = 7–13, semana 3 = 14–20, semana 4 = 21–27).',
+    '21. Respeta EXACTAMENTE el número de sesiones de gimnasio por semana solicitado y distribúyelas en días separados (nunca dos el mismo día).',
+    '22. "semanas" debe tener 4 elementos, uno por semana, con objetivo y enfoque distintos (adaptación, desarrollo, consolidación, descarga).',
+    '23. Aspectos a cubrir a lo largo del bloque: fuerza general y máxima, potencia explosiva, saltabilidad, aceleración, cambios de dirección, estabilidad escapular, fuerza del tronco y recuperación.',
+    '24. Considera los partidos y entrenamientos de fútbol del calendario: no cargues fuerza pesada el día previo a un partido; usa el día posterior para recuperación o movilidad.',
+    '25. Máximo 6 ejercicios por sesión. Sé conciso en los textos para que el JSON quepa completo.',
     '',
     'ESTRUCTURA JSON AL SOLICITARSE UNA PROPUESTA:',
     'Responde EXCLUSIVAMENTE con JSON válido:',
@@ -496,9 +597,23 @@ export function extraerJSON(texto) {
 }
 
 /** Genera una propuesta con Gemini a partir de los datos reales. */
-export async function generarPropuesta({ proxyUrl, claveDirecta, modelo, datos, objetivo, sesionesSemana, tipo }) {
+export async function generarPropuesta({
+  proxyUrl,
+  claveDirecta,
+  modelo,
+  datos,
+  objetivo,
+  sesionesSemana,
+  tipo,
+  inicioSugerido,
+  correccion,
+}) {
   const documentos = contextoDocumental(objetivo || 'planificación fuerza potencia arquero')
   const sistema = promptSistema(datos, 1)
+  // Bloque de 4 semanas con fechas exactas: la IA debe respetarlas.
+  const inicio = fechaValida(inicioSugerido) ? inicioSugerido : hoy()
+  const diasPorSemana = repartirDias(Number(sesionesSemana) || 3)
+
   const user = [
     documentos,
     '',
@@ -508,8 +623,16 @@ export async function generarPropuesta({ proxyUrl, claveDirecta, modelo, datos, 
     `SOLICITUD: genera una ${tipo === 'mesociclo' ? 'propuesta de mesociclo de 4 semanas' : 'propuesta de rutina de gimnasio'} para este arquero.`,
     `Objetivo principal: ${objetivo || datos.perfil?.objetivos || 'mejorar rendimiento de guardameta'}.`,
     `Disponibilidad de gimnasio: ${sesionesSemana} sesión(es) por semana.`,
-    `Fecha de inicio sugerida: ${hoy()}.`,
-    'Recuerda: sin pesos inventados, justifica las cargas, aplica progresión y descarga.',
+    `Fecha de inicio del bloque: ${inicio} (semana 1: ${inicio} a ${sumarDias(inicio, 6)}; semana 2: ${sumarDias(inicio, 7)} a ${sumarDias(inicio, 13)}; semana 3: ${sumarDias(inicio, 14)} a ${sumarDias(inicio, 20)}; semana 4: ${sumarDias(inicio, 21)} a ${sumarDias(inicio, 27)}).`,
+    `Reparto sugerido de sesiones dentro de cada semana (día 0 = lunes del bloque): ${diasPorSemana.join(', ')}.`,
+    'REQUISITOS QUE SE VERIFICAN AUTOMÁTICAMENTE (si fallan, la propuesta se rechaza):',
+    `• Las 4 semanas con al menos una sesión cada una (${(Number(sesionesSemana) || 3) * 4} sesiones en total como mínimo recomendado).`,
+    '• Todas las fechas dentro del bloque indicado, sin repetir fecha + nombre de sesión.',
+    '• Máximo 6 sesiones por semana y máximo 6 ejercicios por sesión.',
+    '• Cada ejercicio con repeticiones O segundos (nunca ambos), series de 1 a 15.',
+    '• Sin pesos inventados: pesoKg siempre null.',
+    'Recuerda: justifica las cargas, aplica progresión y descarga, y comprueba tolerancia de hombro antes de cargas exigentes.',
+    correccion ? `\nCORRECCIÓN OBLIGATORIA DEL INTENTO ANTERIOR: ${correccion}` : '',
   ].join('\n')
 
   const pedir = (maxTokens, extra = '') =>
