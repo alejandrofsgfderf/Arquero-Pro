@@ -45,7 +45,7 @@ para exportar un archivo JSON y llevarlo a otro equipo. No hay nube en esta vers
 ```bash
 npm install
 npm run dev      # desarrollo
-npm test         # 112 pruebas (vitest + testing-library)
+npm test         # 119 pruebas (vitest + testing-library)
 npm run build    # compila a dist/
 npm run lint     # oxlint
 npm run preview  # sirve dist/ en http://localhost:4173
@@ -127,7 +127,7 @@ Guardar. Si hay URL válida se usa el proxy primero; si falla, se usa la clave
 directa como respaldo. Detalles: [`serverless/README.md`](serverless/README.md).
 
 **Estado:** el frontend está implementado y probado (cifrado local, validación,
-errores de red, estados de carga, generación y aprobación de propuestas; 112
+errores de red, estados de carga, generación y aprobación de propuestas; 119
 pruebas automatizadas). La conexión real con Gemini **no pudo probarse en este
 entorno** porque la red del entorno no alcanza a Google: verifícala en la app
 con el botón *Probar conexión*. Mientras no haya canal, el entrenador funciona
@@ -219,3 +219,12 @@ detalle, **la propuesta se muestra para revisarla** en lugar de perderla.
 **¿Y usar la IA de Arena?** No es posible: Arena no expone su modelo como API y
 no hay conector disponible para esta app. Cualquier botón que lo aparentara sería
 una simulación, y aquí no se simula nada.
+
+**Saturación y lentitud de Gemini.** Cuando Google tiene mucha demanda
+(503 «high demand») o tarda, la app ahora:
+1. reintenta sola hasta **3 veces** con pausas crecientes;
+2. si se agota el tiempo, repite la consulta **una vez con más margen**
+   (las propuestas esperan hasta 180 s y se amplían a ~5 min en el reintento);
+3. traduce el mensaje técnico al español (nunca ves «high demand» en inglés);
+4. muestra un aviso a los 20 s explicando que sigue intentándolo;
+5. si aun así falla, te lo dice con claridad y te recuerda el borrador local.
